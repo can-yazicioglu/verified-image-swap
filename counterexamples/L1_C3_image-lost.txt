@@ -1,0 +1,23 @@
+# One power cut hits the second mark. The next boot reads it as set and
+# completes the swap. One boot later it reads as erased. The swap looks half
+# done, and the old image is copied over the new one.
+layout L1
+contract C3
+n 1
+U 3
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask returns ASKED
+power on
+  boot is cut during step 10, program M[1] ZEROS, leaves ZEROS
+power on
+  read 3 of boot, M[1], shows ZEROS
+  boot returns SWAPPED
+power on
+  read 3 of boot, M[1], shows ONES
+  boot goes on after step 5, program M[1] ZEROS, not allowed, leaves ZEROS
+  boot goes on after step 10, program M[2] ZEROS, not allowed, leaves ZEROS
+  boot returns SWAPPED
+  lost A[0]

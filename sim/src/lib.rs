@@ -10,6 +10,7 @@
 //! - [`torn`]: what a power cut can leave behind
 //! - [`due`]: what must hold
 //! - [`search`], with [`choices`] and [`states`]: all states that power cuts can lead to
+//! - [`written`], [`replay`], [`files`]: failures as text files that come true again
 #![forbid(unsafe_code)]
 
 pub mod case;
@@ -17,8 +18,11 @@ pub mod choices;
 pub mod content;
 pub mod device;
 pub mod due;
+pub mod files;
 pub mod flash;
 pub mod places;
+pub mod replay;
 pub mod search;
 pub mod states;
 pub mod torn;
+pub mod written;

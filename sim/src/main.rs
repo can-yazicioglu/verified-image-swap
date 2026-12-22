@@ -1,0 +1,86 @@
+//! The commands of the brute force. See `USAGE`.
+#![forbid(unsafe_code)]
+
+use power_cuts::files;
+use power_cuts::replay::replay;
+use power_cuts::written::WrittenRun;
+use std::io::{self, ErrorKind, Write};
+use std::process::ExitCode;
+use std::{env, fs};
+
+const USAGE: &str = "\
+Runs the compiled image swap on a simulated flash and cuts its power.
+
+  power-cuts replay FILE...          check counterexample files
+  power-cuts counterexamples DIR     search the shortest failures and write them
+";
+
+fn main() -> ExitCode {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let result = match words[..] {
+        ["replay", ref names @ ..] if !names.is_empty() => replay_files(names),
+        ["counterexamples", directory] => write_files(directory),
+        ["help" | "--help" | "-h"] => say(USAGE).map(|()| true),
+        _ => {
+            eprint!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// One line for each file. True if all of them come true.
+fn replay_files(names: &[&str]) -> Result<bool, String> {
+    let mut all_good = true;
+    for name in names {
+        let result = read(name).and_then(|text| {
+            let run = WrittenRun::parse(&text)?;
+            replay(&run)?;
+            Ok(run)
+        });
+        all_good &= result.is_ok();
+        say(&match result {
+            Ok(run) => {
+                let (cuts, power_ons) = (run.cuts(), run.power_ons.len());
+                let cuts = format!("{cuts} power cut{}", if cuts == 1 { "" } else { "s" });
+                format!(
+                    "{name}: {} after {cuts} and {power_ons} power-ons\n",
+                    run.failure
+                )
+            }
+            Err(error) => format!("{name}: DOES NOT HAPPEN. {error}\n"),
+        })?;
+    }
+    Ok(all_good)
+}
+
+fn write_files(directory: &str) -> Result<bool, String> {
+    for (name, run) in files::write_all() {
+        let name = format!("{directory}/{name}");
+        fs::write(&name, run.to_string()).map_err(|error| format!("{name}: {error}"))?;
+        say(&format!("{name}\n"))?;
+    }
+    Ok(true)
+}
+
+fn read(name: &str) -> Result<String, String> {
+    fs::read_to_string(name).map_err(|error| format!("{name}: {error}"))
+}
+
+fn say(text: &str) -> Result<(), String> {
+    let mut out = io::stdout().lock();
+    match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        // The reader has seen enough, for example `head`.
+        Err(error) if error.kind() == ErrorKind::BrokenPipe => std::process::exit(1),
+        Err(error) => Err(format!("cannot write the output: {error}")),
+    }
+}

@@ -1,0 +1,23 @@
+# One power cut hits the second mark, and it still reads as erased. The next
+# boot programs it again. This flash does not allow that, and the mark goes on
+# reading as erased. The swap is complete, but one boot later it looks half
+# done, and the old image is copied over the new one.
+layout L1
+contract C2
+n 1
+U 3
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask returns ASKED
+power on
+  boot is cut during step 10, program M[1] ZEROS, leaves ONES
+power on
+  boot goes on after step 5, program M[1] ZEROS, not allowed, leaves ONES
+  boot returns SWAPPED
+power on
+  boot goes on after step 5, program M[1] ZEROS, not allowed, leaves ZEROS
+  boot goes on after step 10, program M[2] ZEROS, not allowed, leaves ZEROS
+  boot returns SWAPPED
+  lost A[0]

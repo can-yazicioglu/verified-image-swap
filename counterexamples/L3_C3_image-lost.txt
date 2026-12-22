@@ -1,0 +1,26 @@
+# Two power cuts hit two requests. After the first one the pointer can read
+# differently every time, and after the second one so can the number at the
+# beginning of a log. At the next boot the pointer names this log, and the
+# number says that the first copy is done. Nobody has made that copy, and one
+# image is lost.
+layout L3
+contract C3
+n 1
+U 4
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask is cut during step 4, program H[0] ZEROS, leaves GARBAGE
+power on
+  read 1 of boot, H[0], shows GARBAGE
+  boot returns NOTHING_TO_DO
+  read 1 of ask, H[0], shows GARBAGE
+  read 3 of ask, H[0], shows GARBAGE
+  ask is cut during step 2, program G[1][0] 0, leaves GARBAGE
+power on
+  read 1 of boot, H[0], shows ZEROS
+  read 2 of boot, G[1][0], shows 1
+  read 4 of boot, H[0], shows GARBAGE
+  boot returns SWAPPED
+  lost B[0]

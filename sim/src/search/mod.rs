@@ -4,6 +4,7 @@
 //! cut does: until the cut nothing is different, and after it the RAM is lost. So the contents of
 //! the flash before, during and after every step are the next power-on states.
 mod count;
+mod shortest;
 
 use crate::choices::{Options, Script, Scripted};
 use crate::content::{Content, Image, Unit};
@@ -92,6 +93,23 @@ struct Run {
     ways: u64,
 }
 
+/// One way to cut a run.
+#[derive(Clone, Copy)]
+struct Way {
+    /// The step that is hit, as an index in the list of events.
+    event: usize,
+    moment: Moment,
+    /// What the cut leaves.
+    state: State,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    Before,
+    During,
+    After,
+}
+
 /// The library has looked at the content of a sector that was still open.
 #[derive(Debug)]
 struct LookedInside;
@@ -108,8 +126,8 @@ pub struct Search<'a> {
     waiting: BTreeMap<Distance, Vec<u32>>,
     /// The node that is being looked at.
     now: u32,
-    /// What the cuts of the last run leave, one state for each way to cut it.
-    ways: Vec<State>,
+    /// All ways to cut the last run.
+    ways: Vec<Way>,
     /// After which boots the application has asked already, and in how many ways that can be cut.
     /// The library keeps nothing in RAM between two calls, so only the state counts.
     asked: Map<Key, u64>,
@@ -288,29 +306,36 @@ impl<'a> Search<'a> {
     fn follow(&mut self, mut state: State) -> (State, u64) {
         self.ways.clear();
         let mut count = 0;
-        for &event in &self.device.events {
-            let Event::Step { op, allowed, left } = event else {
+        for (event, &happened) in self.device.events.iter().enumerate() {
+            let Event::Step { op, allowed, left } = happened else {
                 continue;
             };
             let index = self.places.index_of(op.sector());
             let only_open = state.any_torn().is_none_or(|open| open == index);
+            let mut way = |moment, state| {
+                self.ways.push(Way {
+                    event,
+                    moment,
+                    state,
+                })
+            };
             let change = self.sectors.change(state.sector(index), op, left);
-            self.ways.push(state);
+            way(Moment::Before, state);
             count += 2;
             // A step that is not allowed leaves anything, also if it is not cut.
             if allowed {
                 count += change.if_cut.len() as u64;
                 let marks = matches!(op, Op::Erase(sector) if !sector.is_data());
                 if self.grouped && marks && only_open {
-                    self.ways.push(state.with(index, ANY_TORN));
+                    way(Moment::During, state.with(index, ANY_TORN));
                 } else {
                     for &id in change.if_cut.iter() {
-                        self.ways.push(state.with(index, id));
+                        way(Moment::During, state.with(index, id));
                     }
                 }
             }
             state = state.with(index, change.if_completed);
-            self.ways.push(state);
+            way(Moment::After, state);
         }
         (state, count)
     }
@@ -377,8 +402,8 @@ impl<'a> Search<'a> {
     fn reach_all_ways(&mut self, due: Option<Due>) {
         let ways = std::mem::take(&mut self.ways);
         // The state after a step is also the state before the next one.
-        for same in ways.chunk_by(|one, next| one == next) {
-            self.reach(same[0], due, 1);
+        for same in ways.chunk_by(|one, next| one.state == next.state) {
+            self.reach(same[0].state, due, 1);
         }
         self.ways = ways;
     }
@@ -484,5 +509,38 @@ impl<'a> Search<'a> {
             state = state.with(index, self.sectors.store(sector));
         }
         state
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::case::{Case, Contract, Layout};
+    use crate::device::library;
+    use crate::replay::replay;
+
+    /// When both kinds of wrong images are known, the search goes on without the data. It has to
+    /// find the same forbidden step, and the run that is written down has to have the right data.
+    #[test]
+    fn without_the_data_the_same_step_is_forbidden() {
+        for (contract, image_sectors) in [(Contract::C2, 1), (Contract::C2, 2), (Contract::C3, 1)] {
+            for case in Case::of_size(Layout::L1, contract, image_sectors) {
+                let places = Places::new(case);
+                let program = library(&places);
+                let mut search = Search::new(&places, &*program);
+                let findings = search.run();
+                let run = search.shortest_run(Failure::ForbiddenStep).unwrap();
+
+                let mut without = Search::new(&places, &*program);
+                without.failed_at = [(Failure::WrongOrder, 0), (Failure::ImageLost, 0)].into();
+                let step = without.run().failures[&Failure::ForbiddenStep];
+                assert_eq!(step, findings.failures[&Failure::ForbiddenStep]);
+                assert_eq!(
+                    without.shortest_run(Failure::ForbiddenStep),
+                    Some(run.clone())
+                );
+                assert_eq!(replay(&run).map(|power_ons| power_ons.len()), Ok(2));
+            }
+        }
     }
 }

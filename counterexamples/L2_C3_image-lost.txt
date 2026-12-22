@@ -1,0 +1,24 @@
+# One power cut hits the record of a request. The next request reads it twice.
+# First it is garbage, then it says that a swap is due, and the library counts
+# on from there. The new record says that the first copy is done. Nobody has
+# made that copy, and one image is lost.
+layout L2
+contract C3
+n 1
+U 1
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask is cut during step 1, erase R[1], leaves GARBAGE
+power on
+  read 2 of boot, R[1][0], shows GARBAGE
+  boot returns NOTHING_TO_DO
+  read 2 of ask, R[1][0], shows GARBAGE
+  read 5 of ask, R[1][0], shows 1
+  ask returns ASKED
+power on
+  read 2 of boot, R[1][0], shows GARBAGE
+  read 5 of boot, R[1][0], shows GARBAGE
+  boot returns SWAPPED
+  lost B[0]

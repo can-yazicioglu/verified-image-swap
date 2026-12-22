@@ -1,0 +1,329 @@
+//! Layouts that are known to be wrong. They test the search: it has to find what is wrong with each
+//! of them.
+use image_swap::marks::{FlagAndMarks, Marks, TwoLogs};
+use image_swap::{Flash, Swap};
+use power_cuts::case::{Case, Contract, Layout};
+use power_cuts::content::Content;
+use power_cuts::device::slots;
+use power_cuts::due::Failure;
+use power_cuts::places::{Places, Sector};
+use power_cuts::replay::replay_on;
+use power_cuts::search::{Findings, Search};
+
+const ONES: [u8; 4] = Content::ONES.0;
+const ZEROS: [u8; 4] = Content::ZEROS.0;
+
+/// L1 without the flag. A swap is due unless all marks are set.
+struct NoFlag {
+    marks: u32,
+    steps: u32,
+}
+
+impl Marks<4> for NoFlag {
+    type Pen = ();
+
+    fn fits_in(&self, _sectors: u32, units: u32) -> bool {
+        self.steps <= units
+    }
+
+    fn avoid(&self, first: u32, len: u32) -> bool {
+        !(first..first + len).contains(&self.marks)
+    }
+
+    fn format<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        flash.erase(self.marks)?;
+        (0..self.steps).try_for_each(|k| flash.program(self.marks, k, &ZEROS))
+    }
+
+    fn load<F: Flash<4>>(&self, flash: &mut F) -> Result<Option<u32>, F::Error> {
+        for k in 0..self.steps {
+            if flash.read(self.marks, k)? == ONES {
+                return Ok(Some(k));
+            }
+        }
+        Ok(None)
+    }
+
+    fn request<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        flash.erase(self.marks)
+    }
+
+    fn resume<F: Flash<4>>(&self, _flash: &mut F, _done: u32) -> Result<(), F::Error> {
+        Ok(())
+    }
+
+    fn advance<F: Flash<4>>(&self, flash: &mut F, _pen: (), done: u32) -> Result<(), F::Error> {
+        flash.program(self.marks, done, &ZEROS)
+    }
+}
+
+/// L1 where a request always erases the flag, also when it is not set.
+struct AlwaysErasesFlag(FlagAndMarks);
+
+impl Marks<4> for AlwaysErasesFlag {
+    type Pen = ();
+
+    fn fits_in(&self, sectors: u32, units: u32) -> bool {
+        Marks::<4>::fits_in(&self.0, sectors, units)
+    }
+
+    fn avoid(&self, first: u32, len: u32) -> bool {
+        Marks::<4>::avoid(&self.0, first, len)
+    }
+
+    fn format<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        self.0.format(flash)
+    }
+
+    fn load<F: Flash<4>>(&self, flash: &mut F) -> Result<Option<u32>, F::Error> {
+        self.0.load(flash)
+    }
+
+    fn request<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        flash.erase(self.0.flag)?;
+        flash.erase(self.0.marks)?;
+        flash.program(self.0.flag, 0, &ZEROS)
+    }
+
+    fn resume<F: Flash<4>>(&self, flash: &mut F, done: u32) -> Result<(), F::Error> {
+        self.0.resume(flash, done)
+    }
+
+    fn advance<F: Flash<4>>(&self, flash: &mut F, pen: (), done: u32) -> Result<(), F::Error> {
+        self.0.advance(flash, pen, done)
+    }
+}
+
+/// L2 with two sectors instead of three. The newest record is the one that follows the
+/// other one. If none does, it is the first one that is a possible record.
+struct TwoRecords {
+    records: [u32; 2],
+    steps: u32,
+}
+
+impl TwoRecords {
+    fn next(&self, number: u32) -> u32 {
+        (number + 1) % (self.steps + 1)
+    }
+
+    /// The sector and the number of the newest record.
+    fn newest<F: Flash<4>>(&self, flash: &mut F) -> Result<(usize, u32), F::Error> {
+        let x = u32::from_le_bytes(flash.read(self.records[0], 0)?);
+        let y = u32::from_le_bytes(flash.read(self.records[1], 0)?);
+        let is_possible = |number| number <= self.steps;
+        Ok(match (is_possible(x), is_possible(y)) {
+            (true, true) if y == self.next(x) => (1, y),
+            (true, _) => (0, x),
+            _ => (1, y),
+        })
+    }
+
+    fn write_next<F: Flash<4>>(
+        &self,
+        flash: &mut F,
+        (at, number): (usize, u32),
+    ) -> Result<(usize, u32), F::Error> {
+        let next = (1 - at, self.next(number));
+        flash.erase(self.records[next.0])?;
+        flash.program(self.records[next.0], 0, &next.1.to_le_bytes())?;
+        Ok(next)
+    }
+}
+
+impl Marks<4> for TwoRecords {
+    type Pen = (usize, u32);
+
+    fn fits_in(&self, _sectors: u32, _units: u32) -> bool {
+        true
+    }
+
+    fn avoid(&self, first: u32, len: u32) -> bool {
+        !self
+            .records
+            .iter()
+            .any(|record| (first..first + len).contains(record))
+    }
+
+    fn format<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        flash.erase(self.records[0])?;
+        flash.erase(self.records[1])?;
+        flash.program(self.records[0], 0, &ZEROS)
+    }
+
+    fn load<F: Flash<4>>(&self, flash: &mut F) -> Result<Option<u32>, F::Error> {
+        Ok(self.newest(flash)?.1.checked_sub(1))
+    }
+
+    fn request<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        let newest = self.newest(flash)?;
+        self.write_next(flash, newest).map(|_| ())
+    }
+
+    fn resume<F: Flash<4>>(&self, flash: &mut F, _done: u32) -> Result<(usize, u32), F::Error> {
+        self.newest(flash)
+    }
+
+    fn advance<F: Flash<4>>(
+        &self,
+        flash: &mut F,
+        pen: (usize, u32),
+        _done: u32,
+    ) -> Result<(usize, u32), F::Error> {
+        self.write_next(flash, pen)
+    }
+}
+
+/// L3 that goes on writing into the current log after a power-on.
+struct KeepsWriting(TwoLogs);
+
+type LogPen = <TwoLogs as Marks<4>>::Pen;
+
+impl Marks<4> for KeepsWriting {
+    type Pen = LogPen;
+
+    fn fits_in(&self, sectors: u32, units: u32) -> bool {
+        Marks::<4>::fits_in(&self.0, sectors, units)
+    }
+
+    fn avoid(&self, first: u32, len: u32) -> bool {
+        Marks::<4>::avoid(&self.0, first, len)
+    }
+
+    fn format<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        self.0.format(flash)
+    }
+
+    fn load<F: Flash<4>>(&self, flash: &mut F) -> Result<Option<u32>, F::Error> {
+        self.0.load(flash)
+    }
+
+    fn request<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        self.0.request(flash)
+    }
+
+    fn resume<F: Flash<4>>(&self, flash: &mut F, done: u32) -> Result<LogPen, F::Error> {
+        let log = usize::from(flash.read(self.0.pointer, 0)? == ZEROS);
+        let base = u32::from_le_bytes(flash.read(self.0.logs[log], 0)?);
+        Ok(LogPen {
+            log,
+            free: 1 + done - base,
+        })
+    }
+
+    fn advance<F: Flash<4>>(
+        &self,
+        flash: &mut F,
+        pen: LogPen,
+        done: u32,
+    ) -> Result<LogPen, F::Error> {
+        self.0.advance(flash, pen, done)
+    }
+}
+
+/// Searches a case with other marks than those of the library. Every failure that the search finds
+/// has to come true again when its run is written down and replayed.
+fn search<M: Marks<4>>(case: Case, marks: impl Fn(&Places) -> M) -> Findings {
+    let places = Places::new(case);
+    let program = Swap {
+        slots: slots(&places),
+        marks: marks(&places),
+        units: case.units,
+    };
+    let mut search = Search::new(&places, &program);
+    let findings = search.run();
+    for &failure in findings.failures.keys() {
+        let run = search.shortest_run(failure).expect("a run");
+        assert_eq!(run.cuts() as u32, findings.failures[&failure].cuts);
+        replay_on(&run, &places, &program).unwrap_or_else(|error| panic!("{error}\n{run}"));
+    }
+    findings
+}
+
+/// The smallest number of cuts for each kind of failure, in the order of `Failure::ALL`.
+fn cuts(findings: &Findings) -> [Option<u32>; 3] {
+    Failure::ALL.map(|failure| {
+        findings
+            .failures
+            .get(&failure)
+            .map(|distance| distance.cuts)
+    })
+}
+
+fn cases(layout: Layout, contract: Contract) -> Vec<Case> {
+    let sizes = [1, 2].map(|n| Case::of_size(layout, contract, n));
+    sizes.concat()
+}
+
+#[test]
+fn marks_without_a_flag_lose_an_image() {
+    for case in cases(Layout::L1, Contract::C1) {
+        let findings = search(case, |places| NoFlag {
+            marks: places.number_of(Sector::M),
+            steps: case.steps(),
+        });
+        // A cut in the erase of the marks leaves some of them set.
+        assert_eq!(cuts(&findings), [Some(1), Some(1), Some(1)], "{case:?}");
+    }
+}
+
+#[test]
+fn a_flag_that_is_erased_too_early_loses_an_image() {
+    for case in cases(Layout::L1, Contract::C1) {
+        let findings = search(case, |places| {
+            AlwaysErasesFlag(FlagAndMarks {
+                marks: places.number_of(Sector::M),
+                flag: places.number_of(Sector::F),
+                steps: case.steps(),
+            })
+        });
+        // The first cut spoils the marks, the second one the flag.
+        assert_eq!(cuts(&findings), [Some(2), Some(2), Some(2)], "{case:?}");
+    }
+}
+
+#[test]
+fn two_records_are_not_enough() {
+    for contract in [Contract::C1, Contract::C2] {
+        for case in cases(Layout::L2, contract) {
+            let findings = search(case, |places| TwoRecords {
+                records: [0, 1].map(|j| places.number_of(Sector::R(j))),
+                steps: case.steps(),
+            });
+            // Every program step goes to a sector that was just erased, so all of them are allowed.
+            assert_eq!(cuts(&findings), [None, Some(1), Some(1)], "{case:?}");
+        }
+    }
+}
+
+fn keeps_writing(case: Case) -> Findings {
+    search(case, |places| {
+        KeepsWriting(TwoLogs {
+            logs: [0, 1].map(|c| places.number_of(Sector::G(c))),
+            pointer: places.number_of(Sector::H),
+            steps: case.steps(),
+            units: case.units,
+        })
+    })
+}
+
+#[test]
+fn a_log_cannot_be_continued_if_there_is_only_one_attempt() {
+    let found = Case::of_size(Layout::L3, Contract::C2, 1)
+        .into_iter()
+        .map(keeps_writing);
+    let cuts: Vec<_> = found.map(|findings| cuts(&findings)).collect();
+    let expected = [
+        [Some(1), Some(1), Some(2)],
+        [Some(1), Some(2), Some(2)],
+        [Some(1), Some(1), Some(1)],
+    ];
+    assert_eq!(cuts, expected);
+}
+
+/// The same layout works if a mark can be set again. So it is the contract that breaks it.
+#[test]
+fn a_log_can_be_continued_with_a_second_attempt() {
+    for case in Case::of_size(Layout::L3, Contract::C1, 1) {
+        assert!(keeps_writing(case).holds(), "{case:?}");
+    }
+}

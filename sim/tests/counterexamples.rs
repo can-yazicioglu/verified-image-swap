@@ -1,0 +1,279 @@
+//! The files in `counterexamples/`: they come true on the compiled library, they are what the
+//! search finds, and a wrong line does not go unnoticed.
+use power_cuts::case::{Case, Contract, Layout};
+use power_cuts::device::library;
+use power_cuts::due::Failure;
+use power_cuts::files;
+use power_cuts::places::Places;
+use power_cuts::replay::replay;
+use power_cuts::search::Search;
+use power_cuts::written::WrittenRun;
+use std::fs;
+use std::path::Path;
+
+/// Name and text of every file, in the order of the names.
+fn all_files() -> Vec<(String, String)> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../counterexamples");
+    let entries = fs::read_dir(directory).unwrap().map(|entry| entry.unwrap());
+    let mut files: Vec<(String, String)> = entries
+        .map(|entry| {
+            let name = entry.file_name().into_string().unwrap();
+            (name, fs::read_to_string(entry.path()).unwrap())
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// A run that is not among the files, because there is a shorter one.
+const EXAMPLE: &str = "\
+# One power cut breaks the textbook layout when a unit gets only one attempt.
+layout L1
+contract C2
+n 1
+U 3
+failure forbidden-step
+
+power on
+  boot returns NOTHING_TO_DO
+  ask returns ASKED
+power on
+  boot is cut during step 5, program M[0] ZEROS, leaves ONES
+power on
+  boot starts step 5, program M[0] ZEROS, not allowed
+";
+
+#[test]
+fn every_file_comes_true() {
+    let files = all_files();
+    assert_eq!(files.len(), 6);
+    for (name, text) in files {
+        let run = WrittenRun::parse(&text).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let Case {
+            layout, contract, ..
+        } = run.case;
+        assert_eq!(name, format!("{layout:?}_{contract:?}_{}.txt", run.failure));
+        assert!(!run.comment.is_empty(), "{name}");
+        replay(&run).unwrap_or_else(|error| panic!("{name}: {error}"));
+    }
+}
+
+#[test]
+fn a_longer_run_comes_true_as_well() {
+    let run = WrittenRun::parse(EXAMPLE).unwrap();
+    assert_eq!(run.to_string(), EXAMPLE);
+    assert_eq!(replay(&run).map(|power_ons| power_ons.len()), Ok(3));
+}
+
+#[test]
+fn a_file_that_is_read_and_printed_is_the_same() {
+    for (name, text) in all_files() {
+        assert_eq!(
+            WrittenRun::parse(&text).unwrap().to_string(),
+            text,
+            "{name}"
+        );
+    }
+}
+
+/// The files are the shortest runs, and the search finds the same ones every time.
+#[test]
+fn the_search_writes_the_same_files_again() {
+    let mut written: Vec<(String, String)> = files::write_all()
+        .into_iter()
+        .map(|(name, run)| (name, run.to_string()))
+        .collect();
+    written.sort();
+    assert_eq!(written, all_files());
+}
+
+/// All kinds of failure at all sizes, also those that have no file.
+#[test]
+fn every_shortest_run_comes_true() {
+    for (layout, contract) in [
+        (Layout::L1, Contract::C2),
+        (Layout::L1, Contract::C3),
+        (Layout::L2, Contract::C3),
+        (Layout::L3, Contract::C3),
+    ] {
+        let mut cases = Case::of_size(layout, contract, 1);
+        if layout != Layout::L2 {
+            cases.extend(Case::of_size(layout, contract, 2));
+        }
+        for case in cases {
+            let places = Places::new(case);
+            let program = library(&places);
+            let mut search = Search::new(&places, &*program);
+            let findings = search.run();
+            for failure in Failure::ALL {
+                let run = search.shortest_run(failure);
+                assert_eq!(run.is_some(), findings.failures.contains_key(&failure));
+                let Some(run) = run else {
+                    continue;
+                };
+                assert_eq!(WrittenRun::parse(&run.to_string()), Ok(run.clone()));
+                let distance = findings.failures[&failure];
+                assert_eq!(run.cuts() as u32, distance.cuts);
+                let power_ons = replay(&run).unwrap_or_else(|error| panic!("{error}\n{run}"));
+                assert_eq!(power_ons.len() as u32, distance.power_ons);
+            }
+        }
+    }
+}
+
+/// Each of these changes makes the replay fail, and the error says where.
+#[test]
+fn a_wrong_line_does_not_come_true() {
+    let changes = [
+        // Another result, another step, another operation.
+        ("ask returns ASKED", "ask returns ALREADY_DUE", "power on 1"),
+        (
+            "boot returns NOTHING_TO_DO",
+            "boot returns SWAPPED",
+            "power on 1",
+        ),
+        (
+            "during step 5, program M[0]",
+            "during step 6, program M[0]",
+            "power on 2",
+        ),
+        (
+            "during step 5, program M[0]",
+            "during step 5, program M[1]",
+            "step 5 is program M[0]",
+        ),
+        (
+            "starts step 5",
+            "starts step 4",
+            "step 4 is program T[2] X[0][2]",
+        ),
+        (
+            "starts step 5",
+            "starts step 500",
+            "the file does not say so",
+        ),
+        // After this cut the mark is set, and no forbidden step follows.
+        ("leaves ONES", "leaves GARBAGE", "power on 3"),
+        // Something happens that the file does not mention.
+        (
+            "  boot starts step 5, program M[0] ZEROS, not allowed\n",
+            "",
+            "does not say so",
+        ),
+        ("  ask returns ASKED\n", "", "power on 2"),
+        // Another failure than the file promises.
+        (
+            "failure forbidden-step",
+            "failure image-lost",
+            "does not end with the failure",
+        ),
+        (
+            "failure forbidden-step",
+            "failure wrong-order",
+            "does not end with the failure",
+        ),
+        // The contract allows this step.
+        ("contract C2", "contract C1", "power on 3"),
+    ];
+    for (old, new, expected) in changes {
+        let text = EXAMPLE.replacen(old, new, 1);
+        assert_ne!(text, EXAMPLE, "{old}");
+        let error = replay(&WrittenRun::parse(&text).unwrap())
+            .map(|_| ())
+            .unwrap_err();
+        assert!(error.contains(expected), "`{new}` gives: {error}");
+    }
+
+    let (_, lost) = all_files()
+        .into_iter()
+        .find(|f| f.0 == "L1_C2_image-lost.txt")
+        .unwrap();
+    for (old, new, expected) in [
+        ("lost A[0]", "lost B[0]", "B[0] is as it should be"),
+        ("  lost A[0]\n", "", "does not say which sector is lost"),
+        // With this content the second attempt has worked, and nothing goes wrong.
+        (
+            "not allowed, leaves ONES",
+            "not allowed, leaves ZEROS",
+            "power on 4",
+        ),
+        (
+            "failure image-lost",
+            "failure wrong-order",
+            "does not end with the failure",
+        ),
+    ] {
+        let text = lost.replacen(old, new, 1);
+        assert_ne!(text, lost, "{old}");
+        let error = replay(&WrittenRun::parse(&text).unwrap())
+            .map(|_| ())
+            .unwrap_err();
+        assert!(error.contains(expected), "`{new}` gives: {error}");
+    }
+
+    let (_, shaky) = all_files()
+        .into_iter()
+        .find(|f| f.0 == "L2_C3_image-lost.txt")
+        .unwrap();
+    for (old, new, expected) in [
+        (
+            "  read 5 of ask, R[1][0], shows 1\n",
+            "",
+            "read 5 is of R[1][0]",
+        ),
+        (
+            "read 5 of ask, R[1][0]",
+            "read 4 of ask, R[0][0]",
+            "read 5 is of R[1][0]",
+        ),
+        (
+            "read 5 of ask, R[1][0], shows 1",
+            "read 5 of ask, R[1][0], shows GARBAGE",
+            "power on 3",
+        ),
+    ] {
+        let text = shaky.replacen(old, new, 1);
+        assert_ne!(text, shaky, "{old}");
+        let error = replay(&WrittenRun::parse(&text).unwrap())
+            .map(|_| ())
+            .unwrap_err();
+        assert!(error.contains(expected), "`{new}` gives: {error}");
+    }
+}
+
+#[test]
+fn text_that_is_no_run_is_refused_with_the_number_of_the_line() {
+    for (old, new, expected) in [
+        ("layout L1", "layout L4", "line 2: cannot read `layout L4`"),
+        (
+            "U 3",
+            "U 2",
+            "line 8: the layout does not fit into sectors of this size",
+        ),
+        ("n 1\n", "", "line 7: the line `n ..` is missing"),
+        (
+            "failure forbidden-step\n",
+            "",
+            "the line `failure ..` is missing",
+        ),
+        (
+            "program M[0] ZEROS, leaves",
+            "program M[3] ZEROS, leaves",
+            "line 12: cannot read",
+        ),
+        (
+            "program M[0] ZEROS, leaves",
+            "program G[0][0] 0, leaves",
+            "line 12: cannot read",
+        ),
+        ("leaves ONES", "leaves NOTHING", "line 12: cannot read"),
+        ("leaves ONES", "leaves ONES ONES", "should list 1 contents"),
+        ("boot returns", "boots return", "line 9: cannot read"),
+        ("is cut during", "is cut while", "line 12: cannot read"),
+    ] {
+        let text = EXAMPLE.replacen(old, new, 1);
+        assert_ne!(text, EXAMPLE, "{old}");
+        let error = WrittenRun::parse(&text).unwrap_err();
+        assert!(error.contains(expected), "`{new}` gives: {error}");
+    }
+}

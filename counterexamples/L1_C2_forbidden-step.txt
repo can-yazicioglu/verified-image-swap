@@ -1,0 +1,15 @@
+# One power cut hits the program step that sets the flag. The flag still reads
+# as erased, so the next request programs it again. This flash allows only one
+# attempt.
+layout L1
+contract C2
+n 1
+U 3
+failure forbidden-step
+
+power on
+  boot returns NOTHING_TO_DO
+  ask is cut during step 2, program F[0] ZEROS, leaves ONES
+power on
+  boot returns NOTHING_TO_DO
+  ask starts step 2, program F[0] ZEROS, not allowed
