@@ -146,34 +146,40 @@ pub fn one_update<const W: usize, D: Device<W>>(device: &mut D, slots: Slots, la
     }
 }
 
+/// How many requests got through, and how many were cut.
+#[verus::trusted]
+pub struct Asked {
+    pub complete: usize,
+    pub cut: usize,
+}
+
 /// Any life of a device. At every power-on it boots, and if the boot gets through, the application
 /// may ask for a swap: `wishes` says at which power-on it does. Every boot and every request can
 /// be cut. In the end one more boot gets through.
 ///
-/// Whatever happened, both images are complete. If nobody ever asked, they are where they were.
+/// The images have changed places once for each request. A request that was cut counts in full or
+/// not at all. If nobody ever asked, the images are where they were.
 #[verus::trusted(spec)]
 pub fn any_life<const W: usize, D: Device<W>>(
     device: &mut D,
     slots: Slots,
     layout: Layout,
     wishes: &[bool],
-)
+) -> (asked: Asked)
     requires
         layout.fits(old(device)@, slots),
         layout.holds_under(old(device).run().contract),
     ensures
-        ({
-            ||| in_place(old(device)@, final(device)@, slots.a, slots.b, slots.len)
-            ||| exchanged(old(device)@, final(device)@, slots.a, slots.b, slots.len)
-        }),
+        exists|times: int|
+            asked.complete <= times <= asked.complete + asked.cut && #[trigger] exchanged_times(
+                old(device)@,
+                final(device)@,
+                slots.a,
+                slots.b,
+                slots.len,
+                times,
+            ),
         untouched_but(old(device)@, final(device)@, layout.used(slots)),
-        (forall|i: int| 0 <= i < wishes@.len() ==> !#[trigger] wishes@[i]) ==> in_place(
-            old(device)@,
-            final(device)@,
-            slots.a,
-            slots.b,
-            slots.len,
-        ),
 {
     let _sectors = device.sectors();
     let units = device.units_per_sector();
@@ -183,35 +189,35 @@ pub fn any_life<const W: usize, D: Device<W>>(
     match layout {
         Layout::FlagAndMarks { marks, flag } => {
             if let Some(swap) = Swap::with_flag_and_marks(device, slots, marks, flag) {
-                live(&swap, device, wishes);
+                let asked = live(&swap, device, wishes);
                 proof {
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-            } else {
-                assert(false);
+                return asked;
             }
         },
         Layout::RotatingRecords { records } => {
             if let Some(swap) = Swap::with_rotating_records(device, slots, records) {
-                live(&swap, device, wishes);
+                let asked = live(&swap, device, wishes);
                 proof {
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-            } else {
-                assert(false);
+                return asked;
             }
         },
         Layout::TwoLogs { logs, pointer } => {
             if let Some(swap) = Swap::with_two_logs(device, slots, logs, pointer) {
-                live(&swap, device, wishes);
+                let asked = live(&swap, device, wishes);
                 proof {
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-            } else {
-                assert(false);
+                return asked;
             }
         },
     }
+    // Not reached, because the layout fits.
+    assert(false);
+    Asked { complete: 0, cut: 0 }
 }
 
 /// The swap works in these sectors only.
@@ -322,38 +328,51 @@ fn live<const W: usize, M: Marks<W>, D: Device<W>>(
     swap: &Swap<W, M>,
     device: &mut D,
     wishes: &[bool],
-)
+) -> (asked: Asked)
     requires
         swap.fits(old(device)@),
         swap.marks.holds_under(old(device).run().contract),
     ensures
-        ({
-            let Slots { a, b, len, .. } = swap.slots;
-            let nobody_asked = forall|i: int| 0 <= i < wishes@.len() ==> !#[trigger] wishes@[i];
-            ||| in_place(old(device)@, final(device)@, a, b, len)
-            ||| !nobody_asked && exchanged(old(device)@, final(device)@, a, b, len)
-        }),
+        exists|times: int|
+            asked.complete <= times <= asked.complete + asked.cut && #[trigger] exchanged_times(
+                old(device)@,
+                final(device)@,
+                swap.slots.a,
+                swap.slots.b,
+                swap.slots.len,
+                times,
+            ),
         swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
 {
     format_until_done(swap, device);
     let ghost start = swap.meaning(device@);
     let ghost formatted = device@;
-    let mut asked = false;
+    let mut asked = Asked { complete: 0, cut: 0 };
+    let ghost mut times: int = 0;
     let mut i = 0;
     while i < wishes.len()
         invariant
             i <= wishes@.len(),
+            asked.complete + asked.cut <= i,
+            asked.complete <= times <= asked.complete + asked.cut,
             swap.recoverable(device@),
             swap.marks.holds_under(device.run().contract),
             !start.due,
-            one_of(swap, start, swap.meaning(device@), asked),
-            asked ==> exists|j: int| 0 <= j < i && #[trigger] wishes@[j],
+            after_requests(start, swap.meaning(device@), times),
         decreases wishes@.len() - i,
     {
         device.power_on();
         if swap.boot(device).is_ok() && wishes[i] {
-            let _ = swap.request(device);
-            asked = true;
+            if swap.request(device).is_ok() {
+                asked.complete += 1;
+            } else {
+                asked.cut += 1;
+            }
+            proof {
+                if swap.meaning(device@).due {
+                    times = times + 1;
+                }
+            }
         }
         i += 1;
     }
@@ -361,10 +380,9 @@ fn live<const W: usize, M: Marks<W>, D: Device<W>>(
         invariant
             swap.recoverable(device@),
             swap.marks.holds_under(device.run().contract),
-            !start.due,
-            one_of(swap, start, swap.meaning(device@), asked),
+            after_requests(start, swap.meaning(device@), times),
         ensures
-            one_of(swap, start, swap.meaning(device@), asked),
+            after_requests(start, swap.meaning(device@), times),
             !swap.meaning(device@).due,
         decreases device.run().cuts_left,
     {
@@ -377,21 +395,28 @@ fn live<const W: usize, M: Marks<W>, D: Device<W>>(
         swap.slots.first_and_last(formatted);
         swap.slots.first_and_last(device@);
         assert(swap.elsewhere(formatted).len() == swap.elsewhere(device@).len());
+        let Slots { a, b, len, .. } = swap.slots;
+        assert(exchanged_times(old(device)@, device@, a, b, len, times));
     }
+    asked
 }
 
-/// The two images in one order or the other. If nobody has asked yet, nothing has changed.
-pub open spec fn one_of<const W: usize, M: Marks<W>>(
-    swap: &Swap<W, M>,
+/// What the flash means after this many requests have taken effect. The last one may still be due.
+pub open spec fn after_requests<const W: usize>(
     start: Meaning<W>,
     now: Meaning<W>,
-    asked: bool,
+    times: int,
 ) -> bool {
+    let done = if now.due {
+        times - 1
+    } else {
+        times
+    };
     &&& now.elsewhere == start.elsewhere
-    &&& {
-        ||| now == start
-        ||| asked && now.a == start.a && now.b == start.b
-        ||| asked && now.a == start.b && now.b == start.a
+    &&& if done % 2 == 0 {
+        now.a == start.a && now.b == start.b
+    } else {
+        now.a == start.b && now.b == start.a
     }
 }
 

@@ -29,6 +29,7 @@ EXPECTED = {
         "pub enum Layout",
         "impl Layout",
         "the head of pub fn one_update",
+        "pub struct Asked",
         "the head of pub fn any_life",
     ],
 }
@@ -67,8 +68,9 @@ def main() -> None:
                 problems.append(f"src/{name}:{number}: {line.strip()}")
         if items := trusted_items(text):
             found[name] = items
-    if found != EXPECTED:
-        problems.append(f"trusted are {found}, expected were {EXPECTED}")
+    for name in sorted(found.keys() | EXPECTED.keys()):
+        if found.get(name) != EXPECTED.get(name):
+            problems.append(f"src/{name}: trusted is {found.get(name)}, not {EXPECTED.get(name)}")
     if problems:
         sys.exit("\n".join(problems))
     for name, items in found.items():

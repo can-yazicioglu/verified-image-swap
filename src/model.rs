@@ -181,4 +181,20 @@ pub open spec fn in_place<const W: usize>(
     &&& image(after, b, n) == image(before, b, n)
 }
 
+/// The images that start at sectors `a` and `b` have changed places this many times.
+pub open spec fn exchanged_times<const W: usize>(
+    before: Memory<W>,
+    after: Memory<W>,
+    a: u32,
+    b: u32,
+    n: u32,
+    times: int,
+) -> bool {
+    if times % 2 == 0 {
+        in_place(before, after, a, b, n)
+    } else {
+        exchanged(before, after, a, b, n)
+    }
+}
+
 } // verus!
