@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod flash;
+pub mod marks;
 #[cfg(verus_only)]
 mod model;
 mod prelude;
