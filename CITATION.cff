@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: If you use this work, please cite it as below.
+title: "verified-image-swap: what must flash promise before a firmware swap can survive every power cut?"
+type: software
+authors:
+  - family-names: Yazıcıoğlu
+    given-names: Can
+    orcid: https://orcid.org/0009-0002-5685-7479
+version: 1.0.0
+date-released: 2026-12-23
+license: MIT
+repository-code: https://github.com/can-yazicioglu/verified-image-swap
+keywords:
+  - formal verification
+  - Verus
+  - Rust
+  - flash memory
+  - power loss
+  - firmware update
