@@ -1,9 +1,10 @@
 //! The commands of the brute force. See `USAGE`.
 #![forbid(unsafe_code)]
 
+use power_cuts::explore::{cases, head, json, summary, Outcome};
 use power_cuts::replay::replay;
 use power_cuts::written::WrittenRun;
-use power_cuts::{demo, files};
+use power_cuts::{cost, demo, files};
 use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::process::ExitCode;
 use std::{env, fs};
@@ -12,7 +13,10 @@ const USAGE: &str = "\
 Runs the compiled image swap on a simulated flash and cuts its power.
 
   power-cuts demo [FILE]             tell how one power cut loses an image
+  power-cuts explore [--quick]       try every cut in every case
+                     [--json FILE]   and write the results to a file as well
   power-cuts replay FILE...          check counterexample files
+  power-cuts cost                    count erases and program steps of an update
   power-cuts counterexamples DIR     search the shortest failures and write them
 ";
 
@@ -20,9 +24,11 @@ fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match words[..] {
+        ["explore", ref options @ ..] => explore(options),
         ["replay", ref names @ ..] if !names.is_empty() => replay_files(names),
         ["demo"] => tell(files::DEMO),
         ["demo", name] => read(name).and_then(|text| tell(&text)),
+        ["cost"] => say(&cost::table()).map(|()| true),
         ["counterexamples", directory] => write_files(directory),
         ["help" | "--help" | "-h"] => say(USAGE).map(|()| true),
         _ => {
@@ -38,6 +44,31 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Prints the table row by row. True if every case turns out as the proofs say.
+fn explore(options: &[&str]) -> Result<bool, String> {
+    let (mut quick, mut file) = (false, None);
+    let mut options = options.iter();
+    while let Some(&option) = options.next() {
+        match option {
+            "--quick" => quick = true,
+            "--json" => file = Some(*options.next().ok_or("--json needs the name of a file")?),
+            _ => return Err(format!("explore does not know the option {option}")),
+        }
+    }
+    say(&format!("{}\n", head()))?;
+    let mut outcomes = Vec::new();
+    for case in cases(quick) {
+        let outcome = Outcome::of(case);
+        say(&format!("{}\n", outcome.row()))?;
+        outcomes.push(outcome);
+    }
+    say(&summary(&outcomes))?;
+    if let Some(file) = file {
+        fs::write(file, json(&outcomes)).map_err(|error| format!("{file}: {error}"))?;
+    }
+    Ok(outcomes.iter().all(Outcome::is_as_expected))
 }
 
 /// One line for each file. True if all of them come true.

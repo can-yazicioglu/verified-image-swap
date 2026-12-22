@@ -12,14 +12,17 @@
 //! - [`search`], with [`choices`] and [`states`]: all states that power cuts can lead to
 //! - [`written`], [`replay`], [`files`]: failures as text files that come true again
 //! - [`demo`]: such a file as a story
+//! - [`explore`], [`cost`]: the tables
 #![forbid(unsafe_code)]
 
 pub mod case;
 pub mod choices;
 pub mod content;
+pub mod cost;
 pub mod demo;
 pub mod device;
 pub mod due;
+pub mod explore;
 pub mod files;
 pub mod flash;
 pub mod places;

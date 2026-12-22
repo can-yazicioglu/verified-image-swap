@@ -1,6 +1,7 @@
 //! The program as somebody runs it.
 use std::path::Path;
 use std::process::{Command, Output};
+use std::{env, fs, process};
 
 fn run(arguments: &[&str]) -> Output {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -54,6 +55,58 @@ fn a_replay_gives_one_line_per_file_and_fails_if_one_does_not_come_true() {
 }
 
 #[test]
+fn the_quick_exploration_is_the_same_every_time() {
+    let file = env::temp_dir().join(format!("power-cuts-{}.json", process::id()));
+    let name = file.to_str().unwrap();
+    let first = run(&["explore", "--quick", "--json", name]);
+    let first_json = fs::read_to_string(&file).unwrap();
+    let second = run(&["explore", "--json", name, "--quick"]);
+    let second_json = fs::read_to_string(&file).unwrap();
+    fs::remove_file(&file).unwrap();
+    assert!(first.status.success());
+    assert_eq!(first.stdout, second.stdout);
+    assert_eq!(first_json, second_json);
+    assert!(text(&first).lines().all(|line| line.len() <= 80));
+    let line = "    {\"layout\": \"L1\", \"contract\": \"C2\", \"n\": 1, \"U\": 3, \
+                \"verdict\": \"broken\", \"power_on_states\": null, \"cuts_tried\": null, \
+                \"forbidden_step\": 1, \"wrong_order\": 1, \"image_lost\": 1, \
+                \"other_failure\": null},";
+    assert!(
+        first_json.lines().any(|found| found == line),
+        "{first_json}"
+    );
+}
+
+#[test]
+fn the_costs_are_those_of_the_layouts() {
+    let output = run(&["cost"]);
+    assert!(output.status.success());
+    assert!(text(&output).lines().all(|line| line.len() <= 80));
+    // Erases and program steps on data sectors, then on mark sectors.
+    let numbers: Vec<Vec<&str>> = text(&output)
+        .lines()
+        .filter(|line| line.contains("one update ") || line.contains("a boot after a cut "))
+        .map(|line| line.split_whitespace().rev().take(4).collect::<Vec<_>>())
+        .map(|mut numbers| {
+            numbers.reverse();
+            numbers
+        })
+        .collect();
+    let expected = [
+        // Every swap makes 96 copies. A request erases M and F and sets the flag.
+        ["96", "24,576", "2", "97"],
+        ["1", "256", "0", "1"],
+        // One erase and one record for the request and for each copy.
+        ["96", "24,576", "97", "97"],
+        ["1", "256", "1", "1"],
+        // The request and the boot open a log each: two erases, a base, and once the pointer.
+        ["96", "24,576", "4", "99"],
+        ["1", "256", "2", "3"],
+    ];
+    assert_eq!(numbers, expected);
+}
+
+#[test]
 fn anything_else_shows_how_it_is_used() {
     for arguments in [&[][..], &["swap"], &["replay"], &["demo", "a", "b"]] {
         let output = run(arguments);
@@ -61,4 +114,5 @@ fn anything_else_shows_how_it_is_used() {
         assert!(String::from_utf8_lossy(&output.stderr).contains("power-cuts demo [FILE]"));
     }
     assert!(run(&["help"]).status.success());
+    assert_eq!(run(&["explore", "--slow"]).status.code(), Some(1));
 }
