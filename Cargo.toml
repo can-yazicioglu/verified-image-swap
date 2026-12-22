@@ -1,0 +1,11 @@
+[package]
+name = "verified-image-swap"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "A firmware image swap that survives power cuts, with proofs in Verus"
+repository = "https://github.com/can-yazicioglu/verified-image-swap"
+publish = false
+
+[lib]
+name = "image_swap"
