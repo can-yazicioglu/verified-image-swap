@@ -10,6 +10,8 @@ mod model;
 mod prelude;
 mod slots;
 mod swap;
+#[cfg(verus_only)]
+mod theorems;
 
 pub use flash::Flash;
 pub use slots::Slots;
