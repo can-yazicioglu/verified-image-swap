@@ -1,6 +1,8 @@
-//! A flash that keeps all the promises of `flash.rs`, and an update on it. So the promises do not
-//! contradict each other, and the theorems are about something. This module exists only for the
-//! prover.
+//! Tests of the trusted definitions. This module exists only for the prover.
+//!
+//! - There is a flash that keeps all the promises of `flash.rs`, and the theorem says something
+//!   about an update on it. So the promises do not contradict each other.
+//! - A power cut can do its worst: whatever content one names, a cut can leave it behind.
 extern crate alloc;
 
 use self::alloc::vec::Vec;
@@ -288,6 +290,62 @@ pub fn an_update(cuts: Vec<(u32, Damage)>) -> (ram: Ram<4>)
         }
     }
     ram
+}
+
+/// An erase that is cut can leave any content in any unit of the sector.
+proof fn cut_erase_leaves_anything<const W: usize>(
+    before: Memory<W>,
+    s: int,
+    left: Seq<[u8; W]>,
+) -> (after: Memory<W>)
+    requires
+        0 <= s < before.len(),
+        left.len() == before[s].len(),
+    ensures
+        cut_in_erase(before, s, after),
+        content(after[s]) == left,
+{
+    let sector = Seq::new(left.len(), |u: int| Unit { data: left[u], started: true });
+    let after = before.update(s, sector);
+    assert(content(after[s]) =~= left);
+    after
+}
+
+/// A program step that is cut can leave any content in the unit. The unit has had its attempt: only
+/// C1 allows another one, with zeros, and only if the unit reads as erased.
+proof fn cut_program_step_leaves_anything<const W: usize>(
+    before: Memory<W>,
+    s: int,
+    u: int,
+    left: [u8; W],
+) -> (after: Memory<W>)
+    requires
+        0 <= s < before.len(),
+        0 <= u < before[s].len(),
+    ensures
+        cut_in_program(before, s, u, after),
+        after[s][u].data == left,
+        forall|data: [u8; W]| !(#[trigger] Contract::OneAttempt.allows(after[s][u], data)),
+        forall|data: [u8; W]| #[trigger]
+            Contract::ZeroRetry.allows(after[s][u], data) <==> is_ones(left) && is_zeros(data),
+{
+    before.update(s, before[s].update(u, Unit { data: left, started: true }))
+}
+
+/// Images that have changed places are not where they were, unless they are the same.
+proof fn exchanged_is_not_in_place<const W: usize>(
+    before: Memory<W>,
+    after: Memory<W>,
+    a: u32,
+    b: u32,
+    n: u32,
+)
+    requires
+        exchanged(before, after, a, b, n),
+        in_place(before, after, a, b, n),
+    ensures
+        image(before, a, n) == image(before, b, n),
+{
 }
 
 } // verus!

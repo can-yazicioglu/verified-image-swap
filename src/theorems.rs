@@ -57,11 +57,18 @@ impl Layout {
         }
     }
 
-    /// All sectors exist, none is used twice, and the marks have room.
-    pub open spec fn fits<const W: usize>(self, m: Memory<W>, slots: Slots) -> bool {
+    /// All sectors that an update uses.
+    pub open spec fn used(self, slots: Slots) -> Seq<int> {
         let Slots { a, b, scratch, len } = slots;
-        let used = Seq::new(len as nat, |i: int| a + i) + Seq::new(len as nat, |i: int| b + i)
-            + seq![scratch as int] + self.mark_sectors();
+        Seq::new(len as nat, |i: int| a + i) + Seq::new(len as nat, |i: int| b + i) + seq![
+            scratch as int,
+        ] + self.mark_sectors()
+    }
+
+    /// The sectors exist, none is used twice, and the marks have room.
+    pub open spec fn fits<const W: usize>(self, m: Memory<W>, slots: Slots) -> bool {
+        let used = self.used(slots);
+        let len = slots.len;
         &&& 1 <= len <= u32::MAX / 3
         &&& used.no_duplicates()
         &&& forall|i: int| 0 <= i < used.len() ==> 0 <= #[trigger] used[i] < m.len()
@@ -86,6 +93,7 @@ pub fn one_update<const W: usize, D: Device<W>>(device: &mut D, slots: Slots, la
         layout.holds_under(old(device).run().contract),
     ensures
         exchanged(old(device)@, final(device)@, slots.a, slots.b, slots.len),
+        untouched_but(old(device)@, final(device)@, layout.used(slots)),
         (layout matches Layout::TwoLogs { logs, .. } ==> 3 * slots.len < old(
             device,
         )@[logs[0] as int].len()) ==> {
@@ -98,45 +106,41 @@ pub fn one_update<const W: usize, D: Device<W>>(device: &mut D, slots: Slots, la
 {
     let _sectors = device.sectors();
     let units = device.units_per_sector();
-    let ghost steps = (3 * slots.len) as u32;
     proof {
-        sectors_are_apart(layout, device@, slots);
+        layout_fits(layout, device@, slots, units);
     }
     match layout {
         Layout::FlagAndMarks { marks, flag } => {
-            let ghost marks_and_flag = FlagAndMarks { marks, flag, steps };
-            assert(Swap { slots, marks: marks_and_flag, units }.fits(device@));
-            let made = Swap::with_flag_and_marks(device, slots, marks, flag);
-            assert(made is Some);
-            if let Some(swap) = made {
+            if let Some(swap) = Swap::with_flag_and_marks(device, slots, marks, flag) {
                 exchange(&swap, device);
                 proof {
                     in_figures(&swap, 3 * slots.len);
+                    rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
+            } else {
+                assert(false);
             }
         },
         Layout::RotatingRecords { records } => {
-            assert(Swap { slots, marks: RotatingRecords { records, steps }, units }.fits(device@));
-            let made = Swap::with_rotating_records(device, slots, records);
-            assert(made is Some);
-            if let Some(swap) = made {
+            if let Some(swap) = Swap::with_rotating_records(device, slots, records) {
                 exchange(&swap, device);
                 proof {
                     in_figures(&swap, 3 * slots.len);
+                    rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
+            } else {
+                assert(false);
             }
         },
         Layout::TwoLogs { logs, pointer } => {
-            assert(Swap { slots, marks: TwoLogs { logs, pointer, steps, units }, units }.fits(
-                device@,
-            ));
-            let made = Swap::with_two_logs(device, slots, logs, pointer);
-            assert(made is Some);
-            if let Some(swap) = made {
+            if let Some(swap) = Swap::with_two_logs(device, slots, logs, pointer) {
                 exchange(&swap, device);
                 proof {
                     in_figures(&swap, 3 * slots.len);
+                    rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
+            } else {
+                assert(false);
             }
         },
     }
@@ -162,6 +166,7 @@ pub fn any_life<const W: usize, D: Device<W>>(
             ||| in_place(old(device)@, final(device)@, slots.a, slots.b, slots.len)
             ||| exchanged(old(device)@, final(device)@, slots.a, slots.b, slots.len)
         }),
+        untouched_but(old(device)@, final(device)@, layout.used(slots)),
         (forall|i: int| 0 <= i < wishes@.len() ==> !#[trigger] wishes@[i]) ==> in_place(
             old(device)@,
             final(device)@,
@@ -172,61 +177,102 @@ pub fn any_life<const W: usize, D: Device<W>>(
 {
     let _sectors = device.sectors();
     let units = device.units_per_sector();
-    let ghost steps = (3 * slots.len) as u32;
     proof {
-        sectors_are_apart(layout, device@, slots);
+        layout_fits(layout, device@, slots, units);
     }
     match layout {
         Layout::FlagAndMarks { marks, flag } => {
-            let ghost marks_and_flag = FlagAndMarks { marks, flag, steps };
-            assert(Swap { slots, marks: marks_and_flag, units }.fits(device@));
-            let made = Swap::with_flag_and_marks(device, slots, marks, flag);
-            assert(made is Some);
-            if let Some(swap) = made {
+            if let Some(swap) = Swap::with_flag_and_marks(device, slots, marks, flag) {
                 live(&swap, device, wishes);
+                proof {
+                    rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
+                }
+            } else {
+                assert(false);
             }
         },
         Layout::RotatingRecords { records } => {
-            assert(Swap { slots, marks: RotatingRecords { records, steps }, units }.fits(device@));
-            let made = Swap::with_rotating_records(device, slots, records);
-            assert(made is Some);
-            if let Some(swap) = made {
+            if let Some(swap) = Swap::with_rotating_records(device, slots, records) {
                 live(&swap, device, wishes);
+                proof {
+                    rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
+                }
+            } else {
+                assert(false);
             }
         },
         Layout::TwoLogs { logs, pointer } => {
-            assert(Swap { slots, marks: TwoLogs { logs, pointer, steps, units }, units }.fits(
-                device@,
-            ));
-            let made = Swap::with_two_logs(device, slots, logs, pointer);
-            assert(made is Some);
-            if let Some(swap) = made {
+            if let Some(swap) = Swap::with_two_logs(device, slots, logs, pointer) {
                 live(&swap, device, wishes);
+                proof {
+                    rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
+                }
+            } else {
+                assert(false);
             }
         },
     }
 }
 
-/// From a list without duplicates to sectors that do not overlap.
-proof fn sectors_are_apart<const W: usize>(layout: Layout, m: Memory<W>, slots: Slots)
+/// The swap works in these sectors only.
+spec fn works_in<const W: usize, M: Marks<W>>(swap: &Swap<W, M>, used: Seq<int>) -> bool {
+    &&& forall|s: int| #[trigger] swap.slots.owns(s) ==> used.contains(s)
+    &&& forall|s: int| #[trigger] swap.marks.sectors().contains(s) ==> used.contains(s)
+}
+
+proof fn rest_is_untouched<const W: usize, M: Marks<W>>(
+    swap: &Swap<W, M>,
+    before: Memory<W>,
+    after: Memory<W>,
+    used: Seq<int>,
+)
+    requires
+        swap.elsewhere(after) == swap.elsewhere(before),
+        works_in(swap, used),
+    ensures
+        untouched_but(before, after, used),
+{
+    assert(swap.elsewhere(before).len() == before.len());
+    assert(swap.elsewhere(after).len() == after.len());
+    assert forall|s: int| 0 <= s < before.len() && !used.contains(s) implies #[trigger] after[s]
+        == before[s] by {
+        assert(!swap.slots.owns(s) && !swap.marks.sectors().contains(s));
+        assert(swap.elsewhere(before)[s] == Some(before[s]));
+        assert(swap.elsewhere(after)[s] == Some(after[s]));
+    }
+}
+
+/// From a list without duplicates to a swap that fits the flash.
+proof fn layout_fits<const W: usize>(layout: Layout, m: Memory<W>, slots: Slots, units: u32)
     requires
         layout.fits(m, slots),
         m.len() <= u32::MAX,
+        forall|s: int| 0 <= s < m.len() ==> (#[trigger] m[s]).len() == units,
     ensures
-        slots.fit(m.len() as int),
-        forall|i: int|
-            0 <= i < layout.mark_sectors().len() ==> {
-                let s = #[trigger] layout.mark_sectors()[i];
-                0 <= s < m.len() && !slots.owns(s)
-            },
-        layout.mark_sectors().no_duplicates(),
+        ({
+            let steps = (3 * slots.len) as u32;
+            let used = layout.used(slots);
+            match layout {
+                Layout::FlagAndMarks { marks, flag } => {
+                    let swap = Swap { slots, marks: FlagAndMarks { marks, flag, steps }, units };
+                    swap.fits(m) && works_in(&swap, used)
+                },
+                Layout::RotatingRecords { records } => {
+                    let swap = Swap { slots, marks: RotatingRecords { records, steps }, units };
+                    swap.fits(m) && works_in(&swap, used)
+                },
+                Layout::TwoLogs { logs, pointer } => {
+                    let marks = TwoLogs { logs, pointer, steps, units };
+                    let swap = Swap { slots, marks, units };
+                    swap.fits(m) && works_in(&swap, used)
+                },
+            }
+        }),
 {
     let Slots { a, b, scratch, len } = slots;
-    let used = Seq::new(len as nat, |i: int| a + i) + Seq::new(len as nat, |i: int| b + i) + seq![
-        scratch as int,
-    ] + layout.mark_sectors();
-    assert forall|s: int| #[trigger] slots.owns(s) implies 0 <= s < m.len() && exists|i: int|
-        0 <= i <= 2 * len && #[trigger] used[i] == s by {
+    let used = layout.used(slots);
+    assert forall|s: int| #[trigger] slots.owns(s) implies 0 <= s < m.len() && used.contains(s)
+        && exists|i: int| 0 <= i <= 2 * len && #[trigger] used[i] == s by {
         if a <= s < a + len {
             assert(used[s - a] == s);
         } else if b <= s < b + len {
@@ -235,9 +281,6 @@ proof fn sectors_are_apart<const W: usize>(layout: Layout, m: Memory<W>, slots: 
             assert(used[2 * len] == s);
         }
     }
-    assert(forall|i: int|
-        0 <= i < layout.mark_sectors().len() ==> #[trigger] layout.mark_sectors()[i] == used[2 * len
-            + 1 + i]);
     assert(used[len - 1] == a + len - 1);
     assert(used[2 * len - 1] == b + len - 1);
     if !(a + len <= b || b + len <= a) {
@@ -257,6 +300,22 @@ proof fn sectors_are_apart<const W: usize>(layout: Layout, m: Memory<W>, slots: 
         assert(used[len + scratch - b] == scratch && used[2 * len] == scratch);
         assert(false);
     }
+    // The marks come last in the list.
+
+    let marks = layout.mark_sectors();
+    assert forall|i: int| 0 <= i < marks.len() implies used[2 * len + 1 + i] == #[trigger] marks[i]
+        && !slots.owns(marks[i]) by {}
+    match layout {
+        Layout::FlagAndMarks { marks: sector, flag } => {
+            assert(marks[0] == sector && marks[1] == flag);
+        },
+        Layout::RotatingRecords { records } => {
+            assert(marks[0] == records[0] && marks[1] == records[1] && marks[2] == records[2]);
+        },
+        Layout::TwoLogs { logs, pointer } => {
+            assert(marks[0] == logs[0] && marks[1] == logs[1] && marks[2] == pointer);
+        },
+    }
 }
 
 fn live<const W: usize, M: Marks<W>, D: Device<W>>(
@@ -274,6 +333,7 @@ fn live<const W: usize, M: Marks<W>, D: Device<W>>(
             ||| in_place(old(device)@, final(device)@, a, b, len)
             ||| !nobody_asked && exchanged(old(device)@, final(device)@, a, b, len)
         }),
+        swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
 {
     format_until_done(swap, device);
     let ghost start = swap.meaning(device@);
@@ -316,6 +376,7 @@ fn live<const W: usize, M: Marks<W>, D: Device<W>>(
     proof {
         swap.slots.first_and_last(formatted);
         swap.slots.first_and_last(device@);
+        assert(swap.elsewhere(formatted).len() == swap.elsewhere(device@).len());
     }
 }
 
@@ -326,7 +387,7 @@ pub open spec fn one_of<const W: usize, M: Marks<W>>(
     now: Meaning<W>,
     asked: bool,
 ) -> bool {
-    &&& now.sectors == start.sectors
+    &&& now.elsewhere == start.elsewhere
     &&& {
         ||| now == start
         ||| asked && now.a == start.a && now.b == start.b
@@ -410,6 +471,7 @@ fn exchange<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device
         swap.marks.holds_under(old(device).run().contract),
     ensures
         exchanged(old(device)@, final(device)@, swap.slots.a, swap.slots.b, swap.slots.len),
+        swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
         paid(
             swap.marks,
             old(device).run(),
@@ -426,6 +488,7 @@ fn exchange<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device
     proof {
         swap.slots.first_and_last(formatted@);
         swap.slots.first_and_last(device@);
+        assert(swap.elsewhere(formatted@).len() == swap.elsewhere(device@).len());
         let each = worst(swap.marks);
         let (c0, c1, c2, c3) = (
             old(device).run().cuts_left,
@@ -445,12 +508,14 @@ fn format_until_done<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M
         swap.recoverable(final(device)@),
         !swap.meaning(final(device)@).due,
         in_place(old(device)@, final(device)@, swap.slots.a, swap.slots.b, swap.slots.len),
+        swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
         paid(swap.marks, old(device).run(), final(device).run(), swap.marks.format_cost() as int),
 {
     loop
         invariant
             swap.fits(device@),
             in_place(old(device)@, device@, swap.slots.a, swap.slots.b, swap.slots.len),
+            swap.elsewhere(device@) == swap.elsewhere(old(device)@),
             paid(swap.marks, old(device).run(), device.run(), 0),
         decreases device.run().cuts_left,
     {

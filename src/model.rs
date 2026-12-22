@@ -145,6 +145,16 @@ pub open spec fn image<const W: usize>(m: Memory<W>, first: u32, n: u32) -> Seq<
     Seq::new(n as nat, |i: int| content(m[first + i]))
 }
 
+/// All sectors but these are as they were.
+pub open spec fn untouched_but<const W: usize>(
+    before: Memory<W>,
+    after: Memory<W>,
+    sectors: Seq<int>,
+) -> bool {
+    forall|s: int|
+        0 <= s < before.len() && !sectors.contains(s) ==> #[trigger] after[s] == before[s]
+}
+
 /// The images that start at sectors `a` and `b` have changed places, bit for bit.
 pub open spec fn exchanged<const W: usize>(
     before: Memory<W>,

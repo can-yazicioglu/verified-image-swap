@@ -26,8 +26,8 @@ pub enum Boot {
 /// Half-finished states mean the images they are made from.
 #[cfg(verus_only)]
 pub struct Meaning<const W: usize> {
-    /// The size of the flash, which never changes.
-    pub sectors: nat,
+    /// What all other sectors hold. Nothing here ever changes them.
+    pub elsewhere: Seq<Option<Sector<W>>>,
     pub a: Seq<Seq<[u8; W]>>,
     pub b: Seq<Seq<[u8; W]>>,
     pub due: bool,
@@ -53,11 +53,23 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             None => 0,
         };
         Meaning {
-            sectors: m.len(),
+            elsewhere: self.elsewhere(m),
             a: self.slots.image_a(m, k),
             b: self.slots.image_b(m, k),
             due: self.marks.done(m) is Some,
         }
+    }
+
+    pub open spec fn elsewhere(&self, m: Memory<W>) -> Seq<Option<Sector<W>>> {
+        Seq::new(
+            m.len(),
+            |s: int|
+                if self.slots.owns(s) || self.marks.sectors().contains(s) {
+                    None
+                } else {
+                    Some(m[s])
+                },
+        )
     }
 
     /// The meaning after a request.
@@ -102,10 +114,12 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             only_changed_in(before, after, self.marks.sectors()),
         ensures
             self.fits(after),
+            self.elsewhere(after) == self.elsewhere(before),
             self.slots.image_a(after, k) == self.slots.image_a(before, k),
             self.slots.image_b(after, k) == self.slots.image_b(before, k),
     {
         self.slots.homes_are_enough(before, after, k);
+        assert(self.elsewhere(after) =~= self.elsewhere(before));
     }
 
     /// The target of step `k` holds neither marks nor anything that is still needed.
@@ -116,6 +130,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             only_sector_changed(before, after, self.slots.target(k)),
         ensures
             self.fits(after),
+            self.elsewhere(after) == self.elsewhere(before),
             self.marks.legible(after) == self.marks.legible(before),
             self.marks.done(after) == self.marks.done(before),
             forall|pen: M::Pen|
@@ -127,6 +142,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
         self.marks.in_range(before);
         self.marks.own_sectors_are_enough(before, after);
         self.slots.homes_are_enough(before, after, k);
+        assert(self.elsewhere(after) =~= self.elsewhere(before));
     }
 
     /// `None` if and only if sectors overlap or do not exist, or are too small for the marks.
@@ -166,6 +182,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             self.fits(final(flash)@),
             final(flash).run().erases <= old(flash).run().erases + self.marks.format_cost(),
             in_place(old(flash)@, final(flash)@, self.slots.a, self.slots.b, self.slots.len),
+            self.elsewhere(final(flash)@) == self.elsewhere(old(flash)@),
             r is Ok ==> self.recoverable(final(flash)@) && !self.meaning(final(flash)@).due,
     {
         let formatted = self.marks.format(flash);
