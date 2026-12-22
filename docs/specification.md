@@ -80,7 +80,7 @@ Sectors `R[0], R[1], R[2]`, only unit 0 of each is used. A record is a number `p
 - `format`: `erase(R[0])`, `erase(R[1])`, `erase(R[2])`, `program(R[2], 0, 3n)`, `program(R[0], 0, 0)`. The newest record is then 0 in sector 0, idle.
 - `request`: `write_next`. `resume(k)`: nothing is erased or programmed. `advance(k)`: `write_next`. After the last step the record is 0 again, that is idle.
 - Reads: `load` reads the three records. `request` and `resume` each read the three records again, to find the newest one, and `advance` relies on what is in RAM since then. This matters only when reads are not steady.
-- Order of the test under all contracts: record 0 is the newest if it follows record 2 and record 1 does not follow it. Otherwise record 1 is the newest if it follows record 0 and record 2 does not follow it. Otherwise record 2 is taken as the newest, and its number is used as it is.
+- Order of the test under all contracts: record 0 is the newest if it follows record 2 and record 1 does not follow it. Otherwise record 1 is the newest if it follows record 0 and record 2 does not follow it. Otherwise record 2 is taken as the newest. If it holds no number up to `3n`, which cannot happen under C1 and C2, it is read as 0.
 
 ### L3, two logs and a pointer
 Sectors `G[0], G[1]` (logs) and `H` (pointer, unit 0). `U >= 2`. In a log, unit 0 holds a number, the **base**, and units `1..U` hold marks. A mark counts as set when it reads anything other than ONES.

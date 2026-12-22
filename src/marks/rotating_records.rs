@@ -119,8 +119,12 @@ impl RotatingRecords {
             Ok(Newest { at: 0, number: x })
         } else if self.follows(x, y) && !self.follows(y, z) {
             Ok(Newest { at: 1, number: y })
-        } else {
+        } else if z <= self.steps {
             Ok(Newest { at: 2, number: z })
+        } else {
+            // Only unsteady reads can lead to this place. Nothing is due then, so that garbage is
+            // never taken for a number of steps.
+            Ok(Newest { at: 2, number: 0 })
         }
     }
 
