@@ -11,11 +11,13 @@
 //! - [`due`]: what must hold
 //! - [`search`], with [`choices`] and [`states`]: all states that power cuts can lead to
 //! - [`written`], [`replay`], [`files`]: failures as text files that come true again
+//! - [`demo`]: such a file as a story
 #![forbid(unsafe_code)]
 
 pub mod case;
 pub mod choices;
 pub mod content;
+pub mod demo;
 pub mod device;
 pub mod due;
 pub mod files;

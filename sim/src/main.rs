@@ -1,16 +1,17 @@
 //! The commands of the brute force. See `USAGE`.
 #![forbid(unsafe_code)]
 
-use power_cuts::files;
 use power_cuts::replay::replay;
 use power_cuts::written::WrittenRun;
-use std::io::{self, ErrorKind, Write};
+use power_cuts::{demo, files};
+use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::process::ExitCode;
 use std::{env, fs};
 
 const USAGE: &str = "\
 Runs the compiled image swap on a simulated flash and cuts its power.
 
+  power-cuts demo [FILE]             tell how one power cut loses an image
   power-cuts replay FILE...          check counterexample files
   power-cuts counterexamples DIR     search the shortest failures and write them
 ";
@@ -20,6 +21,8 @@ fn main() -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match words[..] {
         ["replay", ref names @ ..] if !names.is_empty() => replay_files(names),
+        ["demo"] => tell(files::DEMO),
+        ["demo", name] => read(name).and_then(|text| tell(&text)),
         ["counterexamples", directory] => write_files(directory),
         ["help" | "--help" | "-h"] => say(USAGE).map(|()| true),
         _ => {
@@ -60,6 +63,12 @@ fn replay_files(names: &[&str]) -> Result<bool, String> {
         })?;
     }
     Ok(all_good)
+}
+
+fn tell(text: &str) -> Result<bool, String> {
+    let colours = io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none();
+    say(&demo::tell(&WrittenRun::parse(text)?, colours)?)?;
+    Ok(true)
 }
 
 fn write_files(directory: &str) -> Result<bool, String> {

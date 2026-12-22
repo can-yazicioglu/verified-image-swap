@@ -1,6 +1,7 @@
 //! The files in `counterexamples/`: they come true on the compiled library, they are what the
 //! search finds, and a wrong line does not go unnoticed.
 use power_cuts::case::{Case, Contract, Layout};
+use power_cuts::demo;
 use power_cuts::device::library;
 use power_cuts::due::Failure;
 use power_cuts::files;
@@ -89,7 +90,7 @@ fn the_search_writes_the_same_files_again() {
 
 /// All kinds of failure at all sizes, also those that have no file.
 #[test]
-fn every_shortest_run_comes_true() {
+fn every_shortest_run_comes_true_and_can_be_told() {
     for (layout, contract) in [
         (Layout::L1, Contract::C2),
         (Layout::L1, Contract::C3),
@@ -116,9 +117,70 @@ fn every_shortest_run_comes_true() {
                 assert_eq!(run.cuts() as u32, distance.cuts);
                 let power_ons = replay(&run).unwrap_or_else(|error| panic!("{error}\n{run}"));
                 assert_eq!(power_ons.len() as u32, distance.power_ons);
+                let story = demo::tell(&run, false).unwrap();
+                let widest = story.lines().map(str::len).max();
+                assert!(story.is_ascii() && widest <= Some(80), "{story}");
             }
         }
     }
+}
+
+/// The power fails at all kinds of places. None of these cuts does any harm, only the last one.
+#[test]
+fn the_story_says_where_the_power_fails() {
+    let cuts = [
+        ("before step 1, erase T", "just before it erases T"),
+        (
+            "during step 1, erase T, leaves ONES ONES ONES",
+            "while it erases T",
+        ),
+        ("after step 1, erase T", "right after it erases T"),
+        (
+            "before step 2, program T[0] X[0][0]",
+            "while it copies A to T",
+        ),
+        (
+            "during step 3, program T[1] X[0][1], leaves GARBAGE",
+            "while it copies A to T",
+        ),
+        (
+            "after step 3, program T[1] X[0][1]",
+            "while it copies A to T",
+        ),
+        (
+            "after step 4, program T[2] X[0][2]",
+            "right after it copies A to T",
+        ),
+        (
+            "before step 5, program M[0] ZEROS",
+            "just before it sets M[0]",
+        ),
+        (
+            "during step 5, program M[0] ZEROS, leaves ONES",
+            "while it sets M[0]",
+        ),
+    ];
+    let lines = cuts.map(|(cut, _)| format!("power on\n  boot is cut {cut}\n"));
+    let place = "power on\n  boot is cut during step 5, program M[0] ZEROS, leaves ONES\n";
+    let run = WrittenRun::parse(&EXAMPLE.replace(place, &lines.concat())).unwrap();
+    assert_eq!(run.cuts(), cuts.len());
+    let story = demo::tell(&run, false).unwrap();
+    let told = story
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("THE POWER FAILS "));
+    assert!(told.eq(cuts.map(|(_, told)| format!("{told}."))), "{story}");
+
+    // With two sectors the story does not guess which copy was about to begin.
+    let two = EXAMPLE
+        .replace("n 1\nU 3", "n 2\nU 6")
+        .replace("step 5", "step 8");
+    let two = two.replace(
+        "leaves ONES\n",
+        "leaves ONES\npower on\n  boot is cut before step 1, erase T\n",
+    );
+    let story = demo::tell(&WrittenRun::parse(&two).unwrap(), false).unwrap();
+    assert!(story.contains("A swap is due.\n"), "{story}");
+    assert!(story.contains("copies A[0] to T\n"), "{story}");
 }
 
 /// Each of these changes makes the replay fail, and the error says where.

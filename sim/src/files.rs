@@ -6,6 +6,9 @@ use crate::places::Places;
 use crate::search::Search;
 use crate::written::{wrap, WrittenRun};
 
+/// The run that `demo` tells if it gets no file.
+pub const DEMO: &str = include_str!("../../counterexamples/L1_C2_image-lost.txt");
+
 /// One file for each forbidden step and each lost image that can happen in a broken case. L2 and L3
 /// never start a step that is not allowed, not even under C3.
 const FILES: [(Layout, Contract, Failure, &str); 6] = [

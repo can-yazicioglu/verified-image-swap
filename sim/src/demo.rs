@@ -1,0 +1,524 @@
+//! Tells a written run as a story, for a reader who has never seen the project.
+//!
+//! Nothing of the story is prepared. The run is replayed on the compiled library, and the text says
+//! what the library reads and does.
+use crate::case::{Contract, Layout};
+use crate::content::{Content, Image, Unit};
+use crate::device::{Call, End, Reply};
+use crate::due::{Failure, Order};
+use crate::flash::{Cut, Event, Op};
+use crate::places::{Places, Sector};
+use crate::replay::{replay, sector_of, Played};
+use crate::written::{name, wrap, Line, WrittenRun};
+
+/// The story fits a terminal of this many columns.
+const WIDTH: usize = 80;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Style {
+    Plain,
+    Strong,
+    Alarm,
+}
+
+/// Replays a run and tells it.
+pub fn tell(run: &WrittenRun, colours: bool) -> Result<String, String> {
+    let power_ons = replay(run)?;
+    let places = Places::new(run.case);
+    let mut story = Story {
+        places: &places,
+        colours,
+        text: String::new(),
+    };
+    story.opening(run);
+    for (number, (calls, lines)) in (1..).zip(power_ons.iter().zip(&run.power_ons)) {
+        story.power_on(number, calls, lines);
+    }
+    let last = power_ons.last().and_then(|calls| calls.last());
+    story.ending(run, last.expect("a run has at least one call"));
+    Ok(story.text)
+}
+
+struct Story<'a> {
+    places: &'a Places,
+    colours: bool,
+    text: String,
+}
+
+impl Story<'_> {
+    /// What a reader has to know: the copies, the marks and the flash.
+    fn opening(&mut self, run: &WrittenRun) {
+        let cuts = in_words(run.cuts());
+        let title = match run.failure {
+            Failure::ForbiddenStep => format!("{cuts}, and the flash is asked for too much"),
+            Failure::WrongOrder => format!("{cuts}, and the images are in the wrong order"),
+            Failure::ImageLost => format!("{cuts}, and a firmware image is lost"),
+        };
+        self.line(Style::Strong, &title);
+        self.line(Style::Strong, &"=".repeat(title.len()));
+        self.paragraph(
+            "A device has two firmware images, X in slot A and Y in slot B. An update exchanges \
+             them, sector by sector, with the help of a scratch sector T. Each sector takes three \
+             copies:",
+        );
+        self.blank();
+        self.line(
+            Style::Plain,
+            "    1. A to T        2. B to A        3. T to B",
+        );
+        self.paragraph(
+            "A copy begins with an erase. After a power cut the device has to go on with the right \
+             one, or it copies the wrong image. So it keeps marks in flash:",
+        );
+        self.blank();
+        let marks: &[&str] = match run.case.layout {
+            Layout::L1 => &[
+                "F           the flag. It is set when a swap is due.",
+                "M           one mark for each copy that is done.",
+                "A mark that reads as erased is not set. Everything else counts as set.",
+            ],
+            Layout::L2 => &[
+                "R[0] R[1] R[2]   three records, written in turn. Each one is a number:",
+                "0 = nothing is due, 1 = a swap is due, 2 = one copy is done, and so on.",
+                "The newest record is the one that follows from the record before it.",
+            ],
+            Layout::L3 => &[
+                "G[0] G[1]   two logs. A log begins with the number of copies that were done",
+                "            when it was opened. Then it has a mark for each copy after that.",
+                "H           the pointer. If it is set, log 1 counts, otherwise log 0.",
+            ],
+        };
+        for line in marks {
+            self.line(Style::Plain, &format!("    {line}"));
+        }
+        self.paragraph(match run.case.contract {
+            Contract::C1 => {
+                "The flash allows one program step on a unit after each erase, and one exception. \
+                 A unit that still reads as erased can be set again."
+            }
+            Contract::C2 => {
+                "The flash allows one program step on a unit after each erase. There is no second \
+                 attempt, not even if the power was cut during the first one."
+            }
+            Contract::C3 => {
+                "The flash allows one program step on a unit after each erase. A unit on which the \
+                 power was cut can read differently every time, until the next erase."
+            }
+        });
+        self.blank();
+        self.line(
+            Style::Plain,
+            "    X Y  image data      .  erased      #  set      ?  garbage",
+        );
+        self.line(
+            Style::Plain,
+            match run.case.contract.reads_are_steady() {
+                true => {
+                    "    !    reads as erased, but a program step was started. No read shows that."
+                }
+                false => {
+                    "    ~    was cut and can read differently every time. No read shows that."
+                }
+            },
+        );
+    }
+
+    /// The flash when the power comes on, and what the library makes of it.
+    fn power_on(&mut self, number: usize, calls: &[Played], lines: &[Line]) {
+        self.blank();
+        self.line(Style::Strong, &format!("POWER-ON {number}"));
+        self.picture(&calls[0].before);
+        for played in calls {
+            let mut own = lines.iter().rev();
+            let last = own.find(|line| line.call() == Some(played.call));
+            self.blank();
+            let begin = self.text.len();
+            self.call(played, last);
+            // The name of the call stands in front of its first line.
+            let name = format!("  {:<6}", played.call.to_string());
+            self.text.replace_range(begin..begin + name.len(), &name);
+        }
+    }
+
+    /// What one call reads and does. `last` is the last thing that the file says about it.
+    fn call(&mut self, played: &Played, last: Option<&Line>) {
+        let is_step = |event: &Event| matches!(event, Event::Step { .. });
+        let first_step = played
+            .events
+            .iter()
+            .position(is_step)
+            .unwrap_or(played.events.len());
+        let (reads, mut events) = played.events.split_at(first_step);
+        self.reads(reads);
+        let cut = match last {
+            Some(Line::IsCut(_, _, op, cut)) => Some((*op, cut)),
+            _ => None,
+        };
+        self.conclusion(played, events, cut.map(|(op, _)| op));
+        while let Some((&Event::Step { op, allowed, left }, rest)) = events.split_first() {
+            events = rest;
+            if op.sector().is_data() {
+                // A copy is an erase and then a read and a program step for each unit.
+                let end = events
+                    .iter()
+                    .position(|event| !is_in_copy_to(event, op.sector()));
+                let (copy, rest) = events.split_at(end.unwrap_or(events.len()));
+                events = rest;
+                if !(events.is_empty() && cut.is_some_and(|(at, _)| at.sector() == op.sector())) {
+                    self.deed(Style::Plain, &self.copy(source(copy), op.sector()));
+                }
+            } else if allowed {
+                self.deed(Style::Plain, &self.words(op));
+            } else {
+                self.not_allowed(op);
+                self.deed(Style::Plain, &self.after_forbidden(op, left));
+            }
+        }
+        assert!(
+            events.is_empty(),
+            "marks are only read before the first step"
+        );
+        match (last, cut) {
+            (_, Some((op, cut))) => self.power_cut(op, cut, &played.events),
+            (Some(Line::Starts(_, _, op)), _) => self.not_allowed(*op),
+            (Some(Line::Returns(_, Reply::Swapped)), _) => {
+                self.deed(Style::Plain, "The swap is complete.");
+            }
+            _ => {}
+        }
+    }
+
+    /// The marks that the call reads before its first step. A second look is only worth a line if
+    /// it shows something else.
+    fn reads(&mut self, events: &[Event]) {
+        let mut looks: Vec<Vec<(Sector, u32, String)>> = vec![Vec::new()];
+        for event in events {
+            let Event::Read {
+                sector,
+                unit,
+                shown,
+                shaky,
+            } = *event
+            else {
+                continue;
+            };
+            if looks
+                .iter()
+                .flatten()
+                .any(|read| (read.0, read.1) == (sector, unit))
+                && looks.len() == 1
+            {
+                looks.push(Vec::new());
+            }
+            let this_time = if shaky { " this time" } else { "" };
+            let text = format!("{}{this_time}", reading(sector, unit, shown));
+            looks
+                .last_mut()
+                .expect("the first look")
+                .push((sector, unit, text));
+        }
+        let texts = |look: &[(Sector, u32, String)]| {
+            look.iter()
+                .map(|read| read.2.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        self.deed(Style::Plain, &format!("reads {}", texts(&looks[0])));
+        if looks.len() > 1 && looks[1].iter().any(|read| !looks[0].contains(read)) {
+            self.deed(Style::Plain, &format!("reads again {}", texts(&looks[1])));
+        }
+    }
+
+    /// What the library concludes from the marks. This is seen from what it does next.
+    fn conclusion(&mut self, played: &Played, events: &[Event], cut: Option<Op>) {
+        let text = match (played.call, &played.end) {
+            (_, End::Returned(Reply::NothingToDo)) => "Nothing is due.".to_string(),
+            (_, End::Returned(Reply::AlreadyDue)) => "A swap is due already.".to_string(),
+            (Call::Ask, _) => "Nothing is due. The library writes down the request.".to_string(),
+            (Call::Boot, _) => {
+                let ops = events.iter().filter_map(|event| match event {
+                    Event::Step { op, .. } => Some(*op),
+                    Event::Read { .. } => None,
+                });
+                let mut targets = ops
+                    .chain(cut)
+                    .map(Op::sector)
+                    .filter(|sector| sector.is_data());
+                let Some(target) = targets.next() else {
+                    return;
+                };
+                let next = match (target, source(events)) {
+                    (Sector::A(i), _) => 3 * i + 2,
+                    (Sector::B(i), _) => 3 * i + 3,
+                    (_, Some(Sector::A(i))) => 3 * i + 1,
+                    _ if self.places.case.image_sectors == 1 => 1,
+                    // The power fails before the copy reads its source.
+                    _ => return self.deed(Style::Plain, "A swap is due."),
+                };
+                let done = match next - 1 {
+                    0 => "no copy is done".to_string(),
+                    1 => "1 copy is done".to_string(),
+                    done => format!("{done} copies are done"),
+                };
+                format!("A swap is due, and {done}. Copy {next} is next.")
+            }
+        };
+        self.deed(Style::Plain, &text);
+    }
+
+    fn copy(&self, from: Option<Sector>, to: Sector) -> String {
+        let from = from.expect("a copy reads its source");
+        format!("copies {} to {}", self.short(from), self.short(to))
+    }
+
+    fn power_cut(&mut self, op: Op, cut: &Cut, events: &[Event]) {
+        let mut when = match cut {
+            Cut::Before => "just before it",
+            Cut::During(_) => "while it",
+            Cut::After => "right after it",
+        };
+        let mut deed = self.words(op);
+        let mut left_mark = None;
+        if let Op::Program(sector, unit, _) = op {
+            if sector.is_data() {
+                deed = self.copy(events.iter().rev().find_map(data_read), sector);
+                // A copy is told as a whole. It is over when its last unit is written.
+                if *cut != Cut::After || unit + 1 < self.places.case.units {
+                    when = "while it";
+                }
+            } else if let Cut::During(left) = cut {
+                left_mark = Some(self.what_is_left(sector, unit, left[0]));
+            }
+        }
+        self.deed(Style::Alarm, &format!("THE POWER FAILS {when} {deed}."));
+        if let Some(text) = left_mark {
+            self.deed(Style::Plain, &text);
+        }
+    }
+
+    fn not_allowed(&mut self, op: Op) {
+        let text = format!("{} again. THE FLASH DOES NOT ALLOW THIS.", self.words(op));
+        self.deed(Style::Alarm, &text);
+    }
+
+    fn after_forbidden(&self, op: Op, left: Content) -> String {
+        let Op::Program(sector, unit, _) = op else {
+            unreachable!("an erase is always allowed");
+        };
+        match self.places.case.contract.reads_are_steady() {
+            true => format!(
+                "Anything can come of it. Here {}",
+                self.what_is_left(sector, unit, left)
+            ),
+            false => self.what_is_left(sector, unit, left),
+        }
+    }
+
+    /// How a unit reads after a step on it that was cut or not allowed.
+    fn what_is_left(&self, sector: Sector, unit: u32, left: Content) -> String {
+        let what = unit_name(sector, unit);
+        if !self.places.case.contract.reads_are_steady() {
+            return format!("From now on {what} can read differently every time.");
+        }
+        match left {
+            Content::ONES => format!("{what} still reads as erased."),
+            _ if sector.holds_number(unit) => format!("{}.", reading(sector, unit, left)),
+            Content::GARBAGE => format!("{what} is garbage."),
+            _ => format!("{what} is set."),
+        }
+    }
+
+    /// The flash at the end, what is wrong with it, and the run in short.
+    fn ending(&mut self, run: &WrittenRun, last: &Played) {
+        self.blank();
+        self.line(Style::Strong, "THE END");
+        self.picture(&last.after);
+        self.blank();
+        if let End::Returned(reply) = last.end {
+            let order = last.due.right_orders(reply)[0];
+            let (a, b) = (order.in_slot_a(), order.in_slot_b());
+            self.line(
+                Style::Plain,
+                &format!("    Slot A should hold image {a:?} now, and slot B image {b:?}."),
+            );
+            let mut missing = [Image::X, Image::Y].into_iter();
+            let missing = missing.find(|&image| !self.is_complete(image, &last.after));
+            let lost = match missing {
+                Some(image) => format!("    No slot holds a complete image {image:?} any more."),
+                None => "    Each image is complete, but in the wrong slot.".to_string(),
+            };
+            self.line(Style::Alarm, &lost);
+        } else {
+            let text =
+                "    The flash promises nothing about what comes now. The device cannot tell.";
+            self.line(Style::Alarm, text);
+        }
+        self.paragraph(&format!("In short: {}", run.comment.join(" ")));
+        self.paragraph(
+            "All of this was just now read and done by the compiled library, on a simulated flash. \
+             To see which layouts survive every cut: power-cuts explore --quick",
+        );
+    }
+
+    /// Whether one of the slots holds this image.
+    fn is_complete(&self, image: Image, memory: &[Unit]) -> bool {
+        let n = self.places.case.image_sectors as usize;
+        let is_right = |order: Order, index: usize| {
+            !order.is_wrong(self.places, index, sector_of(self.places, memory, index))
+        };
+        [Order::XY, Order::YX]
+            .into_iter()
+            .any(|order| match order.in_slot_a() == image {
+                true => (0..n).all(|index| is_right(order, index)),
+                false => (n..2 * n).all(|index| is_right(order, index)),
+            })
+    }
+
+    /// Every sector as a row of units, first the data and then the marks.
+    fn picture(&mut self, memory: &[Unit]) {
+        for data in [true, false] {
+            let mut row = String::new();
+            for (index, &sector) in self.places.sectors.iter().enumerate() {
+                if sector.is_data() != data {
+                    continue;
+                }
+                let used = self.places.used_units(index) as usize;
+                let units = &sector_of(self.places, memory, index)[..used];
+                let symbols = (0..)
+                    .zip(units)
+                    .map(|(unit, &held)| symbol(sector, unit, held));
+                let symbols = symbols.collect::<Vec<_>>().join(" ");
+                let sector = format!("    {} [{symbols}]", self.short(sector));
+                if row.len() + sector.len() > WIDTH {
+                    self.line(Style::Plain, &row);
+                    row.clear();
+                }
+                row.push_str(&sector);
+            }
+            self.line(Style::Plain, &row);
+        }
+    }
+
+    /// A step in words.
+    fn words(&self, op: Op) -> String {
+        match op {
+            Op::Erase(sector) => format!("erases {}", self.short(sector)),
+            Op::Program(sector, unit, content) if sector.holds_number(unit) => {
+                let content = name(sector, unit, content);
+                format!("writes {content} into {}", unit_name(sector, unit))
+            }
+            Op::Program(sector, unit, _) => format!("sets {}", unit_name(sector, unit)),
+        }
+    }
+
+    /// Images of one sector do not need an index.
+    fn short(&self, sector: Sector) -> String {
+        match sector {
+            Sector::A(_) if self.places.case.image_sectors == 1 => "A".to_string(),
+            Sector::B(_) if self.places.case.image_sectors == 1 => "B".to_string(),
+            _ => sector.to_string(),
+        }
+    }
+
+    /// One thing that a call does, indented so that the name of the call has room.
+    fn deed(&mut self, style: Style, text: &str) {
+        for line in wrap(text, WIDTH - 8) {
+            self.line(style, &format!("        {line}"));
+        }
+    }
+
+    fn paragraph(&mut self, text: &str) {
+        self.blank();
+        for line in wrap(text, WIDTH) {
+            self.line(Style::Plain, &line);
+        }
+    }
+
+    fn line(&mut self, style: Style, text: &str) {
+        let words = text.trim_start();
+        let indentation = &text[..text.len() - words.len()];
+        let (begin, end) = match style {
+            Style::Strong if self.colours => ("\x1b[1m", "\x1b[0m"),
+            Style::Alarm if self.colours => ("\x1b[1;31m", "\x1b[0m"),
+            _ => ("", ""),
+        };
+        self.text
+            .push_str(&format!("{indentation}{begin}{words}{end}\n"));
+    }
+
+    fn blank(&mut self) {
+        self.text.push('\n');
+    }
+}
+
+/// Whether an event belongs to the copy that goes to this sector.
+fn is_in_copy_to(event: &Event, to: Sector) -> bool {
+    match event {
+        Event::Read { sector, .. } => sector.is_data(),
+        Event::Step { op, .. } => matches!(op, Op::Program(sector, ..) if *sector == to),
+    }
+}
+
+/// The sector that a copy reads.
+fn data_read(event: &Event) -> Option<Sector> {
+    match event {
+        Event::Read { sector, .. } if sector.is_data() => Some(*sector),
+        _ => None,
+    }
+}
+
+/// The source of the first copy among these events.
+fn source(events: &[Event]) -> Option<Sector> {
+    events.iter().find_map(data_read)
+}
+
+/// What a read of a mark says.
+fn reading(sector: Sector, unit: u32, shown: Content) -> String {
+    let what = unit_name(sector, unit);
+    let is_set = match sector {
+        _ if sector.holds_number(unit) => {
+            return match shown {
+                Content::ONES => format!("{what} = erased"),
+                Content::GARBAGE => format!("{what} = garbage"),
+                number => format!("{what} = {}", name(sector, unit, number)),
+            };
+        }
+        Sector::H => shown == Content::ZEROS,
+        _ => shown != Content::ONES,
+    };
+    match is_set {
+        true => format!("{what} set"),
+        false => format!("{what} not set"),
+    }
+}
+
+/// Only the first unit of a record is ever used.
+fn unit_name(sector: Sector, unit: u32) -> String {
+    match sector {
+        Sector::R(_) => sector.to_string(),
+        _ => format!("{sector}[{unit}]"),
+    }
+}
+
+/// One character for a unit, or a number.
+fn symbol(sector: Sector, unit: u32, held: Unit) -> String {
+    match held.content {
+        _ if held.shaky => "~".to_string(),
+        Content::ONES if held.started && !sector.is_data() => "!".to_string(),
+        Content::ONES => ".".to_string(),
+        Content::GARBAGE => "?".to_string(),
+        content => match content.in_image() {
+            Some((image, ..)) => format!("{image:?}"),
+            None if sector.holds_number(unit) => name(sector, unit, content),
+            None => "#".to_string(),
+        },
+    }
+}
+
+fn in_words(cuts: usize) -> String {
+    match cuts {
+        1 => "One power cut".to_string(),
+        2 => "Two power cuts".to_string(),
+        cuts => format!("{cuts} power cuts"),
+    }
+}

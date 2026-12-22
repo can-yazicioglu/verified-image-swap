@@ -17,6 +17,26 @@ fn text(output: &Output) -> &str {
 }
 
 #[test]
+fn the_demo_is_plain_text_for_eighty_columns() {
+    let output = run(&["demo"]);
+    assert!(output.status.success());
+    let story = text(&output);
+    assert!(story.lines().all(|line| line.len() <= 80));
+    // The output is not a terminal, so it has no colours.
+    assert!(story.is_ascii() && !story.contains('\x1b'));
+    for part in [
+        "THE POWER FAILS while it sets M[1].",
+        "M [# ! .]",
+        "THE FLASH DOES NOT ALLOW THIS.",
+        "No slot holds a complete image Y any more.",
+    ] {
+        assert!(story.contains(part), "{part}");
+    }
+    let same = run(&["demo", "counterexamples/L1_C2_image-lost.txt"]);
+    assert_eq!(output.stdout, same.stdout);
+}
+
+#[test]
 fn a_replay_gives_one_line_per_file_and_fails_if_one_does_not_come_true() {
     let good = "counterexamples/L3_C3_image-lost.txt";
     let other = "counterexamples/L1_C2_forbidden-step.txt";
@@ -35,10 +55,10 @@ fn a_replay_gives_one_line_per_file_and_fails_if_one_does_not_come_true() {
 
 #[test]
 fn anything_else_shows_how_it_is_used() {
-    for arguments in [&[][..], &["swap"], &["replay"]] {
+    for arguments in [&[][..], &["swap"], &["replay"], &["demo", "a", "b"]] {
         let output = run(arguments);
         assert_eq!(output.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&output.stderr).contains("power-cuts replay FILE..."));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("power-cuts demo [FILE]"));
     }
     assert!(run(&["help"]).status.success());
 }
