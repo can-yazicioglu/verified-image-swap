@@ -9,3 +9,10 @@ publish = false
 
 [lib]
 name = "image_swap"
+
+[dependencies]
+# Removes the proofs from the code at compile time. Nothing of it is left in the binary.
+verus_builtin_macros = "=0.0.0-2026-12-20-0236"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)'] }
