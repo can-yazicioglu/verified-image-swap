@@ -7,10 +7,18 @@
 //! - [`case`], [`content`], [`places`]: a layout, a contract, a size, and the flash for them
 //! - [`flash`]: the simulated flash, which checks every access
 //! - [`device`]: the library on this flash
+//! - [`torn`]: what a power cut can leave behind
+//! - [`due`]: what must hold
+//! - [`search`], with [`choices`] and [`states`]: all states that power cuts can lead to
 #![forbid(unsafe_code)]
 
 pub mod case;
+pub mod choices;
 pub mod content;
 pub mod device;
+pub mod due;
 pub mod flash;
 pub mod places;
+pub mod search;
+pub mod states;
+pub mod torn;

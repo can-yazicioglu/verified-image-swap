@@ -28,3 +28,7 @@ default-members = [".", "sim"]
 
 [profile.release]
 overflow-checks = true
+
+# The tests of the brute force go through some hundred thousand states.
+[profile.test]
+opt-level = 2

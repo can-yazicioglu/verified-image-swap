@@ -1,0 +1,488 @@
+//! The exhaustive search over all power-on states of a case.
+//!
+//! From every power-on state the library runs once, without a cut. This run also shows what every
+//! cut does: until the cut nothing is different, and after it the RAM is lost. So the contents of
+//! the flash before, during and after every step are the next power-on states.
+mod count;
+
+use crate::choices::{Options, Script, Scripted};
+use crate::content::{Content, Image, Unit};
+use crate::device::{Call, Device, End, Fault, Program, Reply};
+use crate::due::{Due, Failure, Order};
+use crate::flash::{Event, Op};
+use crate::places::Places;
+use crate::states::{Map, Sectors, Set, State, ANY_TORN, MOST_SECTORS};
+use crate::torn;
+use std::collections::BTreeMap;
+
+/// How far a power-on is from the start. Fewer cuts come first, then fewer power-ons.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Distance {
+    pub cuts: u32,
+    /// With the present one.
+    pub power_ons: u32,
+}
+
+/// The result of a search.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Findings {
+    /// Different power-on states.
+    pub states: u64,
+    /// Pairs of a power-on state and one way to cut the run that starts there.
+    pub cuts_tried: u64,
+    /// The smallest distance of each kind of failure. If the search is complete, a kind that is
+    /// missing cannot happen.
+    pub failures: BTreeMap<Failure, Distance>,
+    pub is_complete: bool,
+    /// The first failure of any other kind.
+    pub fault: Option<(Distance, Fault)>,
+}
+
+impl Findings {
+    pub fn holds(&self) -> bool {
+        self.failures.is_empty() && self.fault.is_none()
+    }
+}
+
+/// A power-on state and what is due there. Nothing is due any more once an image is lost.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Key {
+    state: State,
+    due: Option<Due>,
+}
+
+struct Node {
+    key: Key,
+    distance: Distance,
+    /// The power-on before this one.
+    from: Option<u32>,
+    done: bool,
+    /// Other nodes have taken the place of this one.
+    split: bool,
+    /// In how many ways the run that starts here can be cut.
+    ways: u64,
+}
+
+/// All different runs of one call from one state.
+struct Runs {
+    call: Call,
+    state: State,
+    script: Script,
+    /// The steps and the reply of each run so far.
+    seen: Set<(Vec<Event>, Option<Reply>)>,
+}
+
+impl Runs {
+    fn new(call: Call, state: State) -> Runs {
+        Runs {
+            call,
+            state,
+            script: Script::default(),
+            seen: Set::default(),
+        }
+    }
+}
+
+/// How one run went. It was not cut.
+struct Run {
+    /// What the call returned, if it did.
+    reply: Option<Reply>,
+    after: State,
+    /// In how many ways the run can be cut.
+    ways: u64,
+}
+
+/// The library has looked at the content of a sector that was still open.
+#[derive(Debug)]
+struct LookedInside;
+
+pub struct Search<'a> {
+    places: &'a Places,
+    device: Device<'a>,
+    options: Options,
+    sectors: Sectors<'a>,
+    /// Keep all contents of a torn sector of marks together until the library looks at them.
+    grouped: bool,
+    nodes: Vec<Node>,
+    seen: Map<Key, u32>,
+    waiting: BTreeMap<Distance, Vec<u32>>,
+    /// The node that is being looked at.
+    now: u32,
+    /// What the cuts of the last run leave, one state for each way to cut it.
+    ways: Vec<State>,
+    /// After which boots the application has asked already, and in how many ways that can be cut.
+    /// The library keeps nothing in RAM between two calls, so only the state counts.
+    asked: Map<Key, u64>,
+    findings: Findings,
+    failed_at: BTreeMap<Failure, u32>,
+}
+
+impl<'a> Search<'a> {
+    pub fn new(places: &'a Places, program: &'a dyn Program) -> Search<'a> {
+        assert!(
+            places.sectors.len() <= MOST_SECTORS,
+            "the images are too large for a search"
+        );
+        let mut search = Search {
+            places,
+            device: Device::new(places, program),
+            options: Options::new(places),
+            sectors: Sectors::new(places),
+            grouped: true,
+            nodes: Vec::new(),
+            seen: Map::default(),
+            waiting: BTreeMap::new(),
+            now: 0,
+            ways: Vec::new(),
+            asked: Map::default(),
+            findings: Findings::default(),
+            failed_at: BTreeMap::new(),
+        };
+        let state = search.state_of_device();
+        let due = Some(Due::at_rest(Order::XY));
+        let distance = Distance {
+            cuts: 0,
+            power_ons: 1,
+        };
+        search.add(Key { state, due }, distance, None);
+        search
+    }
+
+    /// Treats every content of a torn sector as a state of its own from the beginning. This takes
+    /// longer and gives the same numbers.
+    pub fn one_by_one(mut self) -> Search<'a> {
+        self.grouped = false;
+        self
+    }
+
+    /// Looks at every state that can be reached, those after fewer cuts first. Stops early if there
+    /// is nothing more to learn.
+    pub fn run(&mut self) -> Findings {
+        while let Some((distance, nodes)) = self.waiting.pop_first() {
+            for node in nodes {
+                self.now = node;
+                if std::mem::replace(&mut self.nodes[node as usize].done, true) {
+                    continue;
+                }
+                if let Err(LookedInside) = self.visit() {
+                    self.split();
+                }
+                // The first failure of each kind is the one with the fewest cuts.
+                let all_found = self.failed_at.len() == Failure::ALL.len();
+                // A library that fails without a cut is wrong in itself.
+                let hopeless = distance.cuts == 0 && !self.findings.holds();
+                if all_found || hopeless {
+                    self.count();
+                    self.findings.is_complete = all_found;
+                    return self.findings.clone();
+                }
+            }
+        }
+        self.count();
+        self.findings.is_complete = true;
+        self.findings.clone()
+    }
+
+    /// Runs a boot from the present state, and a request after it.
+    fn visit(&mut self) -> Result<(), LookedInside> {
+        let Key { state, due } = self.nodes[self.now as usize].key;
+        if due.is_some() && !self.images_matter(state) {
+            self.leave_data_out();
+            return Ok(());
+        }
+        let mut boots = Runs::new(Call::Boot, state);
+        while let Some(boot) = self.next_run(&mut boots)? {
+            self.reach_all_ways(due);
+            let mut ways = boot.ways;
+            if let Some(reply) = boot.reply {
+                let due = self.judge(boot.after, reply, due);
+                self.reach(boot.after, due, 0);
+                ways += self.ask(boot.after, due)?;
+            } else {
+                self.reach(boot.after, due, 0);
+            }
+            self.nodes[self.now as usize].ways = ways;
+        }
+        Ok(())
+    }
+
+    /// The application asks after a boot that returned. Gives the number of ways to cut this.
+    fn ask(&mut self, state: State, due: Option<Due>) -> Result<u64, LookedInside> {
+        let key = Key { state, due };
+        if let Some(&ways) = self.asked.get(&key) {
+            return Ok(ways);
+        }
+        let mut ways = 0;
+        let mut asks = Runs::new(Call::Ask, state);
+        while let Some(ask) = self.next_run(&mut asks)? {
+            self.reach_all_ways(due.map(Due::after_cut));
+            if ask.reply == Some(Reply::AlreadyDue) {
+                self.note_fault(Fault::RequestRefused);
+            }
+            let due = due.map(|due| ask.reply.map_or(due.after_cut(), |reply| due.after(reply)));
+            self.reach(ask.after, due, 0);
+            ways = ask.ways;
+        }
+        self.asked.insert(key, ways);
+        Ok(ways)
+    }
+
+    /// Makes the next run that is different from the ones before, and collects all ways to cut it.
+    fn next_run(&mut self, runs: &mut Runs) -> Result<Option<Run>, LookedInside> {
+        while runs.script.next_run() {
+            let end = self.call(runs.call, runs.state, &mut runs.script);
+            let open = runs.state.any_torn();
+            if open.is_some_and(|index| self.device.consulted & (1 << index) != 0) {
+                return Err(LookedInside);
+            }
+            let reply = match end {
+                End::Returned(reply) => Some(reply),
+                End::Fault(fault) => {
+                    self.note_fault(fault);
+                    None
+                }
+                End::PowerCut | End::Forbidden => unreachable!("a script does not stop a run"),
+            };
+            // Shaky reads can show many things that make no difference.
+            let steps = self
+                .device
+                .events
+                .iter()
+                .filter(|e| matches!(e, Event::Step { .. }));
+            if runs.script.has_picks() && !runs.seen.insert((steps.copied().collect(), reply)) {
+                continue;
+            }
+            let forbidden = |event: &Event| matches!(event, Event::Step { allowed: false, .. });
+            if self.device.events.iter().any(forbidden) {
+                self.note(Failure::ForbiddenStep);
+            }
+            let (after, ways) = self.follow(runs.state);
+            debug_assert!(
+                self.describes_device(after),
+                "the state is what the flash holds"
+            );
+            return Ok(Some(Run { reply, after, ways }));
+        }
+        Ok(None)
+    }
+
+    fn call(&mut self, call: Call, state: State, script: &mut Script) -> End {
+        let units = self.places.case.units as usize;
+        for (index, sector) in self.device.memory.chunks_mut(units).enumerate() {
+            let id = match state.sector(index) {
+                // The library must not look at it, so any of the contents will do.
+                ANY_TORN => self.sectors.torn_marks(index)[0],
+                id => id,
+            };
+            sector.copy_from_slice(self.sectors.units(id));
+        }
+        let mut fate = Scripted {
+            places: self.places,
+            options: &self.options,
+            script,
+        };
+        self.device.call(call, &mut fate)
+    }
+
+    /// Follows the steps of the last run from this state, and collects what each cut leaves.
+    fn follow(&mut self, mut state: State) -> (State, u64) {
+        self.ways.clear();
+        let mut count = 0;
+        for &event in &self.device.events {
+            let Event::Step { op, allowed, left } = event else {
+                continue;
+            };
+            let index = self.places.index_of(op.sector());
+            let only_open = state.any_torn().is_none_or(|open| open == index);
+            let change = self.sectors.change(state.sector(index), op, left);
+            self.ways.push(state);
+            count += 2;
+            // A step that is not allowed leaves anything, also if it is not cut.
+            if allowed {
+                count += change.if_cut.len() as u64;
+                let marks = matches!(op, Op::Erase(sector) if !sector.is_data());
+                if self.grouped && marks && only_open {
+                    self.ways.push(state.with(index, ANY_TORN));
+                } else {
+                    for &id in change.if_cut.iter() {
+                        self.ways.push(state.with(index, id));
+                    }
+                }
+            }
+            state = state.with(index, change.if_completed);
+            self.ways.push(state);
+        }
+        (state, count)
+    }
+
+    /// Compares the images after a boot with what was due. Gives what is due from now on.
+    fn judge(&mut self, state: State, reply: Reply, due: Option<Due>) -> Option<Due> {
+        let due = due?;
+        let order = self.order(state);
+        match order {
+            None => self.note(Failure::ImageLost),
+            Some(order) if !due.right_orders(reply).contains(&order) => {
+                self.note(Failure::WrongOrder);
+            }
+            Some(_) if !due.allows(reply) => self.note_fault(Fault::WorkWhileIdle),
+            Some(_) => {}
+        }
+        order.map(Due::at_rest)
+    }
+
+    /// The order of the images, if both are complete.
+    fn order(&self, state: State) -> Option<Order> {
+        Order::of(self.places, |index| match state.sector(index) {
+            // Only a sector of marks can be open.
+            ANY_TORN => &[],
+            id => self.sectors.units(id),
+        })
+    }
+
+    fn note(&mut self, failure: Failure) {
+        let distance = self.nodes[self.now as usize].distance;
+        self.findings.failures.entry(failure).or_insert(distance);
+        self.failed_at.entry(failure).or_insert(self.now);
+    }
+
+    fn note_fault(&mut self, fault: Fault) {
+        let distance = self.nodes[self.now as usize].distance;
+        self.findings.fault.get_or_insert((distance, fault));
+    }
+
+    /// Whether something new about the images can still be found out from this state.
+    fn images_matter(&self, state: State) -> bool {
+        let found = |failure| self.failed_at.contains_key(&failure);
+        if !found(Failure::ImageLost) {
+            return true;
+        }
+        // The wrong order needs both images. What is nowhere in flash does not come back.
+        !found(Failure::WrongOrder) && self.images_exist(state)
+    }
+
+    /// Whether every unit of both images is still somewhere in the slots or in the scratch sector.
+    fn images_exist(&self, state: State) -> bool {
+        let sectors = self.places.sectors.iter().enumerate();
+        let data = sectors.filter(|(_, sector)| sector.is_data());
+        let units = data.flat_map(|(index, _)| self.sectors.units(state.sector(index)));
+        let held: Set<Content> = units.map(|unit| unit.content).collect();
+        (0..self.places.case.image_sectors).all(|sector| {
+            (0..self.places.case.units).all(|unit| {
+                let mut images = [Image::X, Image::Y].into_iter();
+                images.all(|image| held.contains(&Content::of_image(image, sector, unit)))
+            })
+        })
+    }
+
+    fn reach_all_ways(&mut self, due: Option<Due>) {
+        let ways = std::mem::take(&mut self.ways);
+        // The state after a step is also the state before the next one.
+        for same in ways.chunk_by(|one, next| one == next) {
+            self.reach(same[0], due, 1);
+        }
+        self.ways = ways;
+    }
+
+    /// From the present node the next power-on can find this state, after so many more cuts.
+    fn reach(&mut self, state: State, due: Option<Due>, more_cuts: u32) {
+        let Distance { cuts, power_ons } = self.nodes[self.now as usize].distance;
+        let distance = Distance {
+            cuts: cuts + more_cuts,
+            power_ons: power_ons + 1,
+        };
+        let key = self.key(state, due);
+        self.add(key, distance, Some(self.now));
+    }
+
+    /// When an image is lost, only forbidden steps are left to be found. Then the data makes no
+    /// difference: it is only copied, and each copy begins with an erase.
+    fn key(&mut self, state: State, due: Option<Due>) -> Key {
+        if due.is_some() && self.images_matter(state) {
+            return Key { state, due };
+        }
+        let garbage = Unit::programmed(Content::GARBAGE);
+        let garbage = self
+            .sectors
+            .store(&vec![garbage; self.places.case.units as usize]);
+        let mut state = state;
+        for (index, sector) in self.places.sectors.iter().enumerate() {
+            if sector.is_data() {
+                state = state.with(index, garbage);
+            }
+        }
+        Key { state, due: None }
+    }
+
+    fn add(&mut self, key: Key, distance: Distance, from: Option<u32>) {
+        let new = self.nodes.len() as u32;
+        let node = *self.seen.entry(key).or_insert(new);
+        if node == new {
+            self.nodes.push(Node {
+                key,
+                distance,
+                from,
+                done: false,
+                split: false,
+                ways: 0,
+            });
+        } else {
+            let old = &mut self.nodes[node as usize];
+            if old.done || old.distance <= distance {
+                return;
+            }
+            old.distance = distance;
+            old.from = from;
+        }
+        self.waiting.entry(distance).or_default().push(node);
+    }
+
+    /// Puts one node for each content of the open sector in the place of the present node.
+    fn split(&mut self) {
+        let node = &mut self.nodes[self.now as usize];
+        node.split = true;
+        let (key, distance, from) = (node.key, node.distance, node.from);
+        let open = key.state.any_torn().expect("an open sector");
+        for &id in self.sectors.torn_marks(open).clone().iter() {
+            let state = key.state.with(open, id);
+            self.add(Key { state, ..key }, distance, from);
+        }
+    }
+
+    /// Puts a node without the images in the place of the present node.
+    fn leave_data_out(&mut self) {
+        let node = &mut self.nodes[self.now as usize];
+        node.split = true;
+        let (state, distance, from) = (node.key.state, node.distance, node.from);
+        let key = self.key(state, None);
+        self.add(key, distance, from);
+    }
+
+    /// Whether this state says the same as the simulated flash.
+    fn describes_device(&self, state: State) -> bool {
+        let units = self.places.case.units as usize;
+        let mut sectors = self.device.memory.chunks(units).enumerate();
+        sectors.all(|(index, held)| {
+            let sector = self.places.sectors[index];
+            let id = state.sector(index);
+            if id == ANY_TORN {
+                return true;
+            }
+            let mut units = (0..).zip(self.sectors.units(id).iter().zip(held));
+            units.all(|(unit, (known, held))| {
+                let content = torn::one_name(self.places, sector, unit, held.content);
+                // What a shaky unit holds means nothing.
+                (known.started, known.shaky) == (held.started, held.shaky)
+                    && (known.content == content || held.shaky)
+            })
+        })
+    }
+
+    fn state_of_device(&mut self) -> State {
+        let units = self.places.case.units as usize;
+        let mut state = State::EMPTY;
+        for (index, sector) in self.device.memory.chunks(units).enumerate() {
+            state = state.with(index, self.sectors.store(sector));
+        }
+        state
+    }
+}
