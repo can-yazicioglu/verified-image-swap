@@ -1,4 +1,4 @@
-//! How a single unit is read and written: ones, zeros and rows of marks.
+//! How a single unit is read and written: ones, zeros, numbers and rows of marks.
 use crate::prelude::*;
 
 verus! {
@@ -38,6 +38,34 @@ pub proof fn not_both<const W: usize>(data: [u8; W])
     if is_ones(data) {
         assert(data[0] == 0xff);
     }
+}
+
+/// The number in the first four bytes of a unit, lowest byte first.
+pub open spec fn number<const W: usize>(data: [u8; W]) -> int {
+    data[0] + 256 * (data[1] + 256 * (data[2] + 256 * data[3]))
+}
+
+pub fn read_number<const W: usize>(data: &[u8; W]) -> (v: u32)
+    requires
+        W >= 4,
+    ensures
+        v == number(*data),
+{
+    data[0] as u32 + 256 * (data[1] as u32 + 256 * (data[2] as u32 + 256 * data[3] as u32))
+}
+
+pub fn write_number<const W: usize>(v: u32) -> (data: [u8; W])
+    requires
+        W >= 4,
+    ensures
+        number(data) == v,
+{
+    let mut data = [0;W];
+    data[0] = (v % 256) as u8;
+    data[1] = (v / 256 % 256) as u8;
+    data[2] = (v / 256 / 256 % 256) as u8;
+    data[3] = (v / 256 / 256 / 256) as u8;
+    data
 }
 
 /// A mark counts as set when it reads anything but ones. This is how many marks from unit `from`

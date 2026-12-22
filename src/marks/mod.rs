@@ -6,9 +6,11 @@ use crate::flash::Flash;
 use crate::prelude::*;
 
 mod flag_and_marks;
+mod rotating_records;
 mod units;
 
 pub use flag_and_marks::FlagAndMarks;
+pub use rotating_records::RotatingRecords;
 
 verus! {
 
