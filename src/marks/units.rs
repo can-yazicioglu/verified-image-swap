@@ -22,6 +22,25 @@ pub fn reads_ones<const W: usize>(data: &[u8; W]) -> (r: bool)
     true
 }
 
+pub fn reads_zeros<const W: usize>(data: &[u8; W]) -> (r: bool)
+    ensures
+        r == is_zeros(*data),
+{
+    let mut i = 0;
+    while i < W
+        invariant
+            i <= W,
+            forall|j: int| 0 <= j < i ==> data[j] == 0,
+        decreases W - i,
+    {
+        if data[i] != 0 {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 pub fn zeros<const W: usize>() -> (data: [u8; W])
     ensures
         is_zeros(data),
