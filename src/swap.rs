@@ -26,6 +26,8 @@ pub enum Boot {
 /// Half-finished states mean the images they are made from.
 #[cfg(verus_only)]
 pub struct Meaning<const W: usize> {
+    /// The size of the flash, which never changes.
+    pub sectors: nat,
     pub a: Seq<Seq<[u8; W]>>,
     pub b: Seq<Seq<[u8; W]>>,
     pub due: bool,
@@ -51,6 +53,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             None => 0,
         };
         Meaning {
+            sectors: m.len(),
             a: self.slots.image_a(m, k),
             b: self.slots.image_b(m, k),
             due: self.marks.done(m) is Some,
@@ -64,7 +67,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
 
     /// The meaning after a swap.
     pub open spec fn swapped(before: Meaning<W>) -> Meaning<W> {
-        Meaning { a: before.b, b: before.a, due: false }
+        Meaning { a: before.b, b: before.a, due: false, ..before }
     }
 
     /// How many steps are done. A device with nothing to do has done them all.

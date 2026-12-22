@@ -14,6 +14,8 @@ mod slots;
 mod swap;
 #[cfg(verus_only)]
 mod theorems;
+#[cfg(verus_only)]
+mod witness;
 
 pub use flash::Flash;
 pub use slots::Slots;

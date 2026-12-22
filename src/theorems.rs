@@ -326,9 +326,12 @@ pub open spec fn one_of<const W: usize, M: Marks<W>>(
     now: Meaning<W>,
     asked: bool,
 ) -> bool {
-    ||| now == start
-    ||| asked && now.a == start.a && now.b == start.b
-    ||| asked && now.a == start.b && now.b == start.a
+    &&& now.sectors == start.sectors
+    &&& {
+        ||| now == start
+        ||| asked && now.a == start.a && now.b == start.b
+        ||| asked && now.a == start.b && now.b == start.a
+    }
 }
 
 proof fn in_figures<const W: usize, M: Marks<W>>(swap: &Swap<W, M>, steps: int)

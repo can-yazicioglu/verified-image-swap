@@ -153,6 +153,7 @@ pub open spec fn exchanged<const W: usize>(
     b: u32,
     n: u32,
 ) -> bool {
+    &&& after.len() == before.len()
     &&& image(after, a, n) == image(before, b, n)
     &&& image(after, b, n) == image(before, a, n)
 }
@@ -165,6 +166,7 @@ pub open spec fn in_place<const W: usize>(
     b: u32,
     n: u32,
 ) -> bool {
+    &&& after.len() == before.len()
     &&& image(after, a, n) == image(before, a, n)
     &&& image(after, b, n) == image(before, b, n)
 }
