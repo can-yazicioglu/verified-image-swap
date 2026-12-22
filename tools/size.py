@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Builds the swap for two microcontrollers and prints how many bytes of code each layout takes.
 
-The program in `firmware/` checks the sectors and boots. Counted are its functions except the entry
-point and the stub of the flash driver. Routines that the compiler adds, for divisions and for
-copies in RAM, are listed separately. The script fails if a function that can panic is left.
+The program in `firmware/` checks the sectors and boots. Counted are all its functions but the entry
+point and the stub of the flash driver. Routines that the compiler adds, for divisions and for copies
+in RAM, are listed separately. The script fails if a function that can panic is left.
 """
 import json
 import os
@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TARGETS = ["riscv32imc-unknown-none-elf", "thumbv6m-none-eabi"]
 LAYOUTS = {"L1": "flag-and-marks", "L2": "rotating-records", "L3": "two-logs"}
-SYMTAB, FUNCTION = 2, 2
+LEFT_OUT = {"_start", "flash_read", "flash_erase", "flash_program"}
+SYMTAB, FUNCTION, EXECUTABLE = 2, 2, 4
 
 
 def functions(elf: bytes) -> dict[str, int]:
@@ -24,6 +25,7 @@ def functions(elf: bytes) -> dict[str, int]:
     table = struct.unpack_from("<I", elf, 32)[0]
     entry_size, entries = struct.unpack_from("<HH", elf, 46)
     sections = [struct.unpack_from("<10I", elf, table + i * entry_size) for i in range(entries)]
+    code = sum(size for _, _, flags, _, _, size, *_ in sections if flags & EXECUTABLE)
     found = {}
     for _, kind, _, _, start, size, link, *_ in sections:
         if kind != SYMTAB:
@@ -34,6 +36,7 @@ def functions(elf: bytes) -> dict[str, int]:
             if info & 15 == FUNCTION and length:
                 text = elf[names + name : elf.index(b"\0", names + name)].decode()
                 found[text] = length
+    assert 0 <= code - sum(found.values()) < 16, "some code belongs to no function"
     return found
 
 
@@ -52,7 +55,9 @@ def measure(target: str, feature: str) -> dict[str, int]:
     can_panic = [name for name in found if "panick" in name]
     if can_panic:
         sys.exit(f"{target}, {feature}: these functions can panic: {', '.join(can_panic)}")
-    counted = {name: size for name, size in found.items() if name != "_start" and "Stub" not in name}
+    if not LEFT_OUT <= found.keys():
+        sys.exit(f"{target}, {feature}: one of {', '.join(sorted(LEFT_OUT))} is not there")
+    counted = {name: size for name, size in found.items() if name not in LEFT_OUT}
     helpers = sum(size for name, size in counted.items() if is_helper(name))
     return {"swap": sum(counted.values()) - helpers, "helpers": helpers}
 

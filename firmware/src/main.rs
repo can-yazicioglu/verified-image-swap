@@ -9,6 +9,29 @@ use image_swap::{Flash, Slots, Swap};
 
 struct Stub;
 
+// What a driver would do. These functions have fixed names, so that `tools/size.py` can leave them out.
+
+#[no_mangle]
+#[inline(never)]
+fn flash_read(sector: u32, unit: u32) -> Result<[u8; 4], ()> {
+    black_box((sector, unit));
+    black_box(Ok([0; 4]))
+}
+
+#[no_mangle]
+#[inline(never)]
+fn flash_erase(sector: u32) -> Result<(), ()> {
+    black_box(sector);
+    black_box(Ok(()))
+}
+
+#[no_mangle]
+#[inline(never)]
+fn flash_program(sector: u32, unit: u32, data: &[u8; 4]) -> Result<(), ()> {
+    black_box((sector, unit, data));
+    black_box(Ok(()))
+}
+
 impl Flash<4> for Stub {
     type Error = ();
 
@@ -20,22 +43,16 @@ impl Flash<4> for Stub {
         1024
     }
 
-    #[inline(never)]
     fn read(&mut self, sector: u32, unit: u32) -> Result<[u8; 4], ()> {
-        black_box((sector, unit));
-        black_box(Ok([0; 4]))
+        flash_read(sector, unit)
     }
 
-    #[inline(never)]
     fn erase(&mut self, sector: u32) -> Result<(), ()> {
-        black_box(sector);
-        black_box(Ok(()))
+        flash_erase(sector)
     }
 
-    #[inline(never)]
     fn program(&mut self, sector: u32, unit: u32, data: &[u8; 4]) -> Result<(), ()> {
-        black_box((sector, unit, data));
-        black_box(Ok(()))
+        flash_program(sector, unit, data)
     }
 }
 
