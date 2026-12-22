@@ -16,3 +16,15 @@ verus_builtin_macros = "=0.0.0-2026-12-20-0236"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(verus_only)'] }
+
+[lints.clippy]
+# The proofs are about plain comparisons.
+manual_range_contains = "allow"
+
+[workspace]
+members = ["sim"]
+# So that `cargo test` and `cargo run` find the brute force as well.
+default-members = [".", "sim"]
+
+[profile.release]
+overflow-checks = true

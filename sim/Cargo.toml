@@ -1,0 +1,11 @@
+[package]
+name = "power-cuts"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Runs the compiled image swap on a simulated flash and cuts the power at every point"
+repository = "https://github.com/can-yazicioglu/verified-image-swap"
+publish = false
+
+[dependencies]
+verified-image-swap = { path = ".." }
