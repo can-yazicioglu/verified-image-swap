@@ -47,6 +47,20 @@ impl TwoLogs {
         }
     }
 
+    /// The sector of a log. Written like this, no check of the index is left in the binary.
+    fn sector(&self, log: usize) -> (r: u32)
+        requires
+            log < 2,
+        ensures
+            r == self.logs[log as int],
+    {
+        if log == 0 {
+            self.logs[0]
+        } else {
+            self.logs[1]
+        }
+    }
+
     fn find_current<const W: usize, F: Flash<W>>(&self, flash: &mut F) -> (r: Result<
         usize,
         F::Error,
@@ -92,7 +106,7 @@ impl TwoLogs {
             r matches Ok(pen) ==> Marks::<W>::in_hand(self, pen, final(flash)@),
     {
         let other = 1 - current;
-        let log = self.logs[other];
+        let log = self.sector(other);
         flash.erase(log)?;
         flash.program(log, 0, &write_number(done))?;
         proof {
@@ -222,7 +236,7 @@ impl<const W: usize> Marks<W> for TwoLogs {
     }
 
     fn load<F: Flash<W>>(&self, flash: &mut F) -> Result<Option<u32>, F::Error> {
-        let log = self.logs[self.find_current(flash)?];
+        let log = self.sector(self.find_current(flash)?);
         let mut done = read_number(&flash.read(log, 0)?);
         if done >= self.steps {
             return Ok(None);
@@ -276,7 +290,7 @@ impl<const W: usize> Marks<W> for TwoLogs {
         if pen.free == self.units {
             return self.open_other(flash, pen.log, done + 1);
         }
-        let marked = flash.program(self.logs[pen.log], pen.free, &zeros());
+        let marked = flash.program(self.sector(pen.log), pen.free, &zeros());
         proof {
             let mark = flash@[log][pen.free as int].data;
             not_both(mark);

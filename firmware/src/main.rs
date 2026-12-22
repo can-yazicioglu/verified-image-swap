@@ -1,0 +1,74 @@
+//! A program that does nothing but boot with one of the three layouts, to see how large the swap
+//! gets on a microcontroller. The flash behind it is a stub: this program is built, not run.
+#![no_std]
+#![no_main]
+
+use core::hint::black_box;
+use core::panic::PanicInfo;
+use image_swap::{Flash, Slots, Swap};
+
+struct Stub;
+
+impl Flash<4> for Stub {
+    type Error = ();
+
+    fn sectors(&self) -> u32 {
+        128
+    }
+
+    fn units_per_sector(&self) -> u32 {
+        1024
+    }
+
+    #[inline(never)]
+    fn read(&mut self, sector: u32, unit: u32) -> Result<[u8; 4], ()> {
+        black_box((sector, unit));
+        black_box(Ok([0; 4]))
+    }
+
+    #[inline(never)]
+    fn erase(&mut self, sector: u32) -> Result<(), ()> {
+        black_box(sector);
+        black_box(Ok(()))
+    }
+
+    #[inline(never)]
+    fn program(&mut self, sector: u32, unit: u32, data: &[u8; 4]) -> Result<(), ()> {
+        black_box((sector, unit, data));
+        black_box(Ok(()))
+    }
+}
+
+const SLOTS: Slots = Slots {
+    a: 16,
+    b: 64,
+    scratch: 112,
+    len: 48,
+};
+
+/// Everything that a boot loader needs: check the sectors and carry out a swap that is due.
+#[no_mangle]
+#[inline(never)]
+fn boot(flash: &mut Stub) -> bool {
+    #[cfg(feature = "flag-and-marks")]
+    let swap = Swap::with_flag_and_marks(flash, SLOTS, 113, 114);
+    #[cfg(feature = "rotating-records")]
+    let swap = Swap::with_rotating_records(flash, SLOTS, [113, 114, 115]);
+    #[cfg(feature = "two-logs")]
+    let swap = Swap::with_two_logs(flash, SLOTS, [113, 114], 115);
+    match swap {
+        Some(swap) => swap.boot(flash).is_ok(),
+        None => false,
+    }
+}
+
+#[no_mangle]
+extern "C" fn _start() -> ! {
+    black_box(boot(&mut Stub));
+    loop {}
+}
+
+#[panic_handler]
+fn panic(_: &PanicInfo) -> ! {
+    loop {}
+}
