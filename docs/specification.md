@@ -101,7 +101,7 @@ Start: slot A holds image X, slot B holds image Y, both complete. `T` and the ma
 
 What must hold (the order of the images is "XY" when A holds X and B holds Y, "YX" when it is the other way round):
 - **T1** When `boot()` returns SWAPPED, both slots hold complete images in the exchanged order.
-- **T2** From every state that any sequence of cuts can leave behind, a `boot()` without a cut ends with both images complete, in the order that is due: exchanged if a request was completed, unchanged if none was made. If the request itself was cut, either of the two is right.
+- **T2** From every state that any sequence of cuts can leave behind, a `boot()` without a cut ends with both images complete, in the order that is due: exchanged if a request was completed, unchanged if none was made. If the request itself was cut, either of the two is right. When a `boot()` returns, such a request is settled: the order that the images have at this moment is the one that is due from then on, until the next request.
 - **T4** `boot()` in an idle state returns NOTHING_TO_DO and changes nothing. After a swap the next request is possible at once.
 - **T5** No program step is started that the contract does not allow, and no sector outside the listed ones is touched.
 
