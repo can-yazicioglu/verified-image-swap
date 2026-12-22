@@ -8,6 +8,7 @@ VERUS = $(shell tools/get-verus.sh)
 # trusted. The notes on triggers that Verus has chosen by itself are left out.
 verify:
 	$(VERUS) --crate-type lib --no-cheating --triggers-mode silent src/lib.rs
+	python3 tools/check_trusted.py
 
 # How large the swap gets on a microcontroller. Fetches the standard library for two targets.
 firmware:
