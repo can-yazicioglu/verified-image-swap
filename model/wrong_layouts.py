@@ -1,0 +1,64 @@
+"""The layouts of section 6, which are known to be wrong. They test the search."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+from .flash import ONES, ZEROS, Content, Flash, Marks
+from .layouts import FlagAndMarks, RotatingRecords, TwoLogs
+
+
+class NoFlag(FlagAndMarks):
+    """L1 without the flag. A swap is due unless all marks are set."""
+
+    def marks(self) -> Marks:
+        return {"M": super().marks()["M"]}
+
+    def format(self, flash: Flash) -> None:
+        pass  # garbage in M means that all marks are set, which is idle
+
+    def load(self, flash: Flash) -> int | None:
+        return self.steps_marked(flash)
+
+    def request(self, flash: Flash) -> None:
+        flash.erase("M")
+
+
+class FlagAlwaysErased(FlagAndMarks):
+    """L1 with a request that always erases F first, also when the flag is not set."""
+
+    def request(self, flash: Flash) -> None:
+        flash.erase("F")
+        flash.erase("M")
+        flash.program("F", 0, ZEROS)
+
+
+class TwoRecordsWithPrevious(RotatingRecords):
+    """L2 with two sectors. R[0] is the newest if it follows R[1], otherwise R[1]."""
+
+    sectors = ("R[0]", "R[1]")
+
+    def newest(self, x: Sequence[Content]) -> int:
+        return 0 if self.follows(x[0], x[1]) else 1
+
+
+class TwoRecordsWithoutNext(RotatingRecords):
+    """L2 with two sectors. R[0] is the newest if it is a number and R[1] does not
+    follow it, otherwise R[1]."""
+
+    sectors = ("R[0]", "R[1]")
+
+    def newest(self, x: Sequence[Content]) -> int:
+        return 0 if self.is_number(x[0]) and not self.follows(x[1], x[0]) else 1
+
+
+class SameLogAgain(TwoLogs):
+    """L3 with a resume() that goes on in the current log and opens no new one."""
+
+    def resume(self, flash: Flash, k: int) -> Any:
+        log = self.current_log(flash)
+        free = 1
+        while free < self.units and flash.read(f"G[{log}]", free) != ONES:
+            free += 1
+        return log, free

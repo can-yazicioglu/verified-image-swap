@@ -1,0 +1,108 @@
+"""The command line. See the package for the commands."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .flash import CONTRACTS
+from .graph import FORBIDDEN, LOST
+from .layouts import LAYOUTS, SIZES
+from .replay import Mismatch, replay
+from .runs import cuts_in_words, write_run
+from .search import Case, examine, shortest_run
+
+EXPECTED_TO_HOLD = {("L1", "C1"), ("L2", "C1"), ("L2", "C2"), ("L3", "C1"), ("L3", "C2")}
+
+TABLE_HEAD = (
+    "layout  contract  n   U  verdict  power-on states  forbidden-step  wrong-order  image-lost"
+)
+
+
+def table_row(case: Case) -> str:
+    row = f"{case.layout:6}  {case.contract:8}  {case.n}  {case.U:2}  {case.verdict:7}  "
+    if case.power_on_states is not None:
+        return row + f"{case.power_on_states:15,}"
+    numbers = [cuts_in_words(cuts) for cuts in case[-3:]]
+    return row + f"{'':15}  {numbers[0]:14}  {numbers[1]:11}  {numbers[2]}"
+
+
+def search_cases(quick: bool, json_file: Path | None, folder: Path | None) -> bool:
+    """Search all cases. Gives whether every verdict is the expected one."""
+    cases = []
+    print(TABLE_HEAD)
+    for layout, sizes in SIZES.items():
+        for contract in CONTRACTS:
+            for n, units in sizes:
+                if n == 1 or not quick:
+                    cases.append(examine(LAYOUTS[layout](n, units), CONTRACTS[contract]))
+                    print(table_row(cases[-1]), flush=True)
+    print("\nThe last three columns give the smallest number of cuts until it happens.")
+    if json_file:
+        lines = ",\n".join("  " + json.dumps(case._asdict()) for case in cases)
+        json_file.write_text(f'{{"cases": [\n{lines}\n]}}\n', encoding="utf-8")
+    if folder:
+        write_runs(folder)
+    unexpected = [
+        case
+        for case in cases
+        if (case.verdict == "holds") != ((case.layout, case.contract) in EXPECTED_TO_HOLD)
+    ]
+    for case in unexpected:
+        verb = "holds" if case.verdict == "holds" else "is broken"
+        print(f"NOT EXPECTED: {case.layout} under {case.contract} {verb}")
+    return not unexpected
+
+
+def write_runs(folder: Path) -> None:
+    """Write the shortest failing runs, for the first size of each layout."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for layout, sizes in SIZES.items():
+        for contract in CONTRACTS:
+            if (layout, contract) not in EXPECTED_TO_HOLD:
+                for kind in (FORBIDDEN, LOST):
+                    run = shortest_run(LAYOUTS[layout](*sizes[0]), CONTRACTS[contract], kind)
+                    if run:
+                        text = "\n".join(write_run(run)) + "\n"
+                        file = folder / f"{layout}_{contract}_{kind}.txt"
+                        file.write_text(text, encoding="utf-8")
+
+
+def replay_files(files: list[Path], with_steps: bool) -> bool:
+    """Repeat written runs. Gives whether all of them come true."""
+    all_true = True
+    for file in files:
+        told: list[str] = []
+        try:
+            result = replay(file.read_text(encoding="utf-8").splitlines(), told)
+        except (Mismatch, OSError, UnicodeDecodeError) as reason:
+            result = f"does not come true, {reason}"
+            all_true = False
+        print(f"{file}: {result}")
+        if with_steps:
+            print("\n".join(told))
+    return all_true
+
+
+def main(arguments: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="model", description="Search and replay an image swap.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    searching = commands.add_parser("explore", help="search every sequence of power cuts")
+    searching.add_argument("--quick", action="store_true", help="only the sizes with n = 1")
+    searching.add_argument("--json", type=Path, metavar="FILE", help="write the results")
+    searching.add_argument("--runs", type=Path, metavar="FOLDER", help="write shortest runs")
+    repeating = commands.add_parser("replay", help="repeat written runs")
+    repeating.add_argument("--steps", action="store_true", help="show every step")
+    repeating.add_argument("files", type=Path, nargs="+", metavar="FILE")
+    given = parser.parse_args(arguments)
+    if given.command == "explore":
+        is_right = search_cases(given.quick, given.json, given.runs)
+    else:
+        is_right = replay_files(given.files, given.steps)
+    return 0 if is_right else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
