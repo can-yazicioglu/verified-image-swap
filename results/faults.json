@@ -4,7 +4,7 @@
   "in_the_compiled_code": 39,
   "found_by_power_cuts": 29,
   "found_by_other_tests": 10,
-  "in_the_checks": 34,
+  "in_the_checks": 41,
   "faults": [
     {
       "name": "The flag is always erased before the marks, also when it is not set",
@@ -1372,6 +1372,55 @@
       "file": "faults/faults.toml",
       "check": "python3 tools/report.py",
       "says": "has other faults than",
+      "as_expected": true
+    },
+    {
+      "name": "The figure shows an old number",
+      "file": "docs/figures/answer-dark.svg",
+      "check": "python3 tools/figure.py",
+      "says": "is not up to date",
+      "as_expected": true
+    },
+    {
+      "name": "A sentence stands a second time where it is not true",
+      "file": "README.md",
+      "check": "python3 tools/claims.py",
+      "says": "not often enough in docs/claims.md: L2 and L3 hold.",
+      "as_expected": true
+    },
+    {
+      "name": "A sentence stands right below a heading",
+      "file": "README.md",
+      "check": "python3 tools/claims.py",
+      "says": "not in docs/claims.md: It has run on 10,000 devices.",
+      "as_expected": true
+    },
+    {
+      "name": "A sentence stands beside the figure",
+      "file": "README.md",
+      "check": "python3 tools/claims.py",
+      "says": "not in docs/claims.md: It has run on 10,000 devices.",
+      "as_expected": true
+    },
+    {
+      "name": "The address of a link is missing",
+      "file": "README.md",
+      "check": "python3 tools/claims.py",
+      "says": "has no address or no link for [jffs]",
+      "as_expected": true
+    },
+    {
+      "name": "An empty line cuts a table in two",
+      "file": "docs/claims.md",
+      "check": "python3 tools/claims.py",
+      "says": "has a row outside of a table",
+      "as_expected": true
+    },
+    {
+      "name": "A number in the README is wrong",
+      "file": "README.md",
+      "check": "python3 tools/claims.py",
+      "says": "156,033,293",
       "as_expected": true
     }
   ]

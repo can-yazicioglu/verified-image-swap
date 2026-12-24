@@ -1389,3 +1389,59 @@ old = "[[fault]]\nname = \"The step is marked before the copy\""
 new = "[[left_out]]\nname = \"The step is marked before the copy\""
 run = "python3 tools/report.py"
 says = "has other faults than"
+
+[[check]]
+name = "The figure shows an old number"
+file = "docs/figures/answer-dark.svg"
+old = "156,033,293"
+new = "156,033,292"
+run = "python3 tools/figure.py"
+says = "is not up to date"
+
+[[check]]
+name = "A sentence stands a second time where it is not true"
+file = "README.md"
+old = "- **C3, unsteady reads,** is C2 without the steady reads."
+new = "- **C3, unsteady reads,** is C2 without the steady reads. L2 and L3 hold."
+run = "python3 tools/claims.py"
+says = "not often enough in docs/claims.md: L2 and L3 hold."
+
+[[check]]
+name = "A sentence stands right below a heading"
+file = "README.md"
+old = "\n## Limits\n"
+new = "\n## Limits\nIt has run on 10,000 devices.\n"
+run = "python3 tools/claims.py"
+says = "not in docs/claims.md: It has run on 10,000 devices."
+
+[[check]]
+name = "A sentence stands beside the figure"
+file = "README.md"
+old = "</picture>\n"
+new = "</picture>\nIt has run on 10,000 devices.\n"
+run = "python3 tools/claims.py"
+says = "not in docs/claims.md: It has run on 10,000 devices."
+
+[[check]]
+name = "The address of a link is missing"
+file = "README.md"
+old = "[jffs]: https"
+new = "jffs: https"
+run = "python3 tools/claims.py"
+says = "has no address or no link for [jffs]"
+
+[[check]]
+name = "An empty line cuts a table in two"
+file = "docs/claims.md"
+old = "| Real parts have to be tested"
+new = "\n| Real parts have to be tested"
+run = "python3 tools/claims.py"
+says = "has a row outside of a table"
+
+[[check]]
+name = "A number in the README is wrong"
+file = "README.md"
+old = "[156,033,293 states]"
+new = "[156,033,294 states]"
+run = "python3 tools/claims.py"
+says = "156,033,293"

@@ -1,10 +1,10 @@
-# make check     tests and both searches, without Verus
+# make check     tests, both searches and the claims of the README, without Verus
 # make verify    the proofs
 # make demo      one power cut loses an image, step by step. RUN=file tells another run
 # make firmware  the size on two instruction sets
 # make lines     how much code and how much proof
 # make faults    plants every fault and sees which checks notice (almost half an hour)
-# make results   runs all of it and writes results/ and the pages that are made from it
+# make results   runs all of it and writes results/ and the pages and figures that are made from it
 #                (half an hour)
 #
 # If there is a file for it in results/, a target compares what it finds with that file and fails if it
@@ -44,6 +44,8 @@ search: build
 
 claims:
 	$(PYTHON) tools/report.py
+	$(PYTHON) tools/figure.py
+	$(PYTHON) tools/claims.py
 
 verify: python
 	$(PYTHON) tools/proofs.py
@@ -80,5 +82,7 @@ results: python build
 	$(PYTHON) tools/size.py --write
 	$(PYTHON) tools/lines.py --write
 	$(PYTHON) tools/report.py --write
+	$(PYTHON) tools/figure.py --write
 	$(PYTHON) tools/faults.py --write
 	$(PYTHON) tools/report.py --write
+	$(PYTHON) tools/claims.py

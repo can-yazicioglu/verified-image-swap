@@ -182,3 +182,10 @@ Each of these commands passes without the fault.
 | The model lets no new image come in | `python3 -m unittest --quiet model.test_model` |
 | The two searches count one state differently | `python3 tools/report.py` |
 | A fault drops out of the list | `python3 tools/report.py` |
+| The figure shows an old number | `python3 tools/figure.py` |
+| A sentence stands a second time where it is not true | `python3 tools/claims.py` |
+| A sentence stands right below a heading | `python3 tools/claims.py` |
+| A sentence stands beside the figure | `python3 tools/claims.py` |
+| The address of a link is missing | `python3 tools/claims.py` |
+| An empty line cuts a table in two | `python3 tools/claims.py` |
+| A number in the README is wrong | `python3 tools/claims.py` |
