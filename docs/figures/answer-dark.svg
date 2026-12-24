@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-6 -6 628 691" width="628" height="691" role="img" font-family="-apple-system,'Segoe UI','Noto Sans',Helvetica,Arial,'DejaVu Sans Condensed',sans-serif">
+<title>Which way to keep the progress survives power cuts under which contract</title>
+<rect x="-6" y="-6" width="628" height="691" fill="#0d1117"/>
+<text x="0" y="24" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">contract</text>
+<path d="M90 18h22m-7 -6l7 6l-7 6" fill="none" stroke="#9198a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="48" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">layout</text>
+<path d="M74 34v18m-6 -7l6 7l6 -7" fill="none" stroke="#9198a1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="249" y="24" font-size="23" font-weight="600" text-anchor="middle" fill="#f0f6fc">C1</text>
+<text x="249" y="48" font-size="20" font-weight="400" text-anchor="middle" fill="#9198a1">zero again</text>
+<text x="397" y="24" font-size="23" font-weight="600" text-anchor="middle" fill="#f0f6fc">C2</text>
+<text x="397" y="48" font-size="20" font-weight="400" text-anchor="middle" fill="#9198a1">one attempt</text>
+<text x="545" y="24" font-size="23" font-weight="600" text-anchor="middle" fill="#f0f6fc">C3</text>
+<text x="545" y="48" font-size="20" font-weight="400" text-anchor="middle" fill="#9198a1">unsteady reads</text>
+<text x="0" y="90" font-size="21" font-weight="600" text-anchor="start" fill="#f0f6fc">L1</text>
+<text x="0" y="114" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">marks and a flag</text>
+<rect x="178" y="62" width="142" height="64" rx="6" fill="#12261e"/>
+<path d="M186 84l5 6l10 -13" fill="none" stroke="#7ee787" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="208" y="90" font-size="20" font-weight="600" text-anchor="start" fill="#7ee787">proved</text>
+<text x="187" y="114" font-size="20" font-weight="400" text-anchor="start" fill="#7ee787">+0 erases</text>
+<rect x="326" y="62" width="142" height="64" rx="6" fill="#2d1619"/>
+<path d="M334 78l12 12M346 78l-12 12" fill="none" stroke="#ffa198" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="353" y="90" font-size="20" font-weight="600" text-anchor="start" fill="#ffa198">image lost</text>
+<text x="335" y="114" font-size="20" font-weight="400" text-anchor="start" fill="#ffa198">by 1 cut</text>
+<rect x="474" y="62" width="142" height="64" rx="6" fill="#2d1619"/>
+<path d="M482 78l12 12M494 78l-12 12" fill="none" stroke="#ffa198" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="501" y="90" font-size="20" font-weight="600" text-anchor="start" fill="#ffa198">image lost</text>
+<text x="483" y="114" font-size="20" font-weight="400" text-anchor="start" fill="#ffa198">by 1 cut</text>
+<text x="0" y="162" font-size="21" font-weight="600" text-anchor="start" fill="#f0f6fc">L2</text>
+<text x="0" y="186" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">three records</text>
+<rect x="178" y="134" width="142" height="64" rx="6" fill="#12261e"/>
+<path d="M186 156l5 6l10 -13" fill="none" stroke="#7ee787" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="208" y="162" font-size="20" font-weight="600" text-anchor="start" fill="#7ee787">proved</text>
+<text x="187" y="186" font-size="20" font-weight="400" text-anchor="start" fill="#7ee787">+1 per copy</text>
+<rect x="326" y="134" width="142" height="64" rx="6" fill="#12261e"/>
+<path d="M334 156l5 6l10 -13" fill="none" stroke="#7ee787" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="356" y="162" font-size="20" font-weight="600" text-anchor="start" fill="#7ee787">proved</text>
+<text x="335" y="186" font-size="20" font-weight="400" text-anchor="start" fill="#7ee787">+1 per copy</text>
+<rect x="474" y="134" width="142" height="64" rx="6" fill="#2d1619"/>
+<path d="M482 150l12 12M494 150l-12 12" fill="none" stroke="#ffa198" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="501" y="162" font-size="20" font-weight="600" text-anchor="start" fill="#ffa198">image lost</text>
+<text x="483" y="186" font-size="20" font-weight="400" text-anchor="start" fill="#ffa198">by 1 cut</text>
+<text x="0" y="234" font-size="21" font-weight="600" text-anchor="start" fill="#f0f6fc">L3</text>
+<text x="0" y="258" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">two logs, pointer</text>
+<rect x="178" y="206" width="142" height="64" rx="6" fill="#12261e"/>
+<path d="M186 228l5 6l10 -13" fill="none" stroke="#7ee787" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="208" y="234" font-size="20" font-weight="600" text-anchor="start" fill="#7ee787">proved</text>
+<text x="187" y="258" font-size="20" font-weight="400" text-anchor="start" fill="#7ee787">+2 per boot</text>
+<rect x="326" y="206" width="142" height="64" rx="6" fill="#12261e"/>
+<path d="M334 228l5 6l10 -13" fill="none" stroke="#7ee787" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="356" y="234" font-size="20" font-weight="600" text-anchor="start" fill="#7ee787">proved</text>
+<text x="335" y="258" font-size="20" font-weight="400" text-anchor="start" fill="#7ee787">+2 per boot</text>
+<rect x="474" y="206" width="142" height="64" rx="6" fill="#2d1619"/>
+<path d="M482 222l12 12M494 222l-12 12" fill="none" stroke="#ffa198" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="501" y="234" font-size="20" font-weight="600" text-anchor="start" fill="#ffa198">image lost</text>
+<text x="483" y="258" font-size="20" font-weight="400" text-anchor="start" fill="#ffa198">by 1 cut</text>
+<text x="0" y="296" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">+: erases of mark sectors in a boot that has work to do.</text>
+<text x="0" y="321" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">+2 holds if one log has room for all marks.</text>
+<text x="0" y="367" font-size="20" font-weight="600" text-anchor="start" fill="#f0f6fc">How one cut breaks L1 under C2</text>
+<text x="0" y="397" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">marks</text>
+<text x="112" y="397" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">slot A</text>
+<text x="174" y="397" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">slot B</text>
+<text x="236" y="397" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">scratch</text>
+<rect x="374" y="353" width="14" height="16" rx="3" fill="#9198a1" stroke="#656c76" stroke-width="2"/>
+<text x="396" y="367" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">set</text>
+<rect x="442" y="353" width="14" height="16" rx="3" fill="#0d1117" stroke="#656c76" stroke-width="2"/>
+<text x="464" y="367" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">erased</text>
+<text x="553" y="367" font-size="20" font-weight="600" text-anchor="middle" fill="#ffa198">!</text>
+<text x="568" y="367" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">cut</text>
+<rect x="1" y="408" width="28" height="44" rx="4" fill="#9198a1" stroke="#656c76" stroke-width="2"/>
+<rect x="35" y="408" width="28" height="44" rx="4" fill="#0d1117" stroke="#ffa198" stroke-width="2"/>
+<rect x="69" y="408" width="28" height="44" rx="4" fill="#0d1117" stroke="#656c76" stroke-width="2"/>
+<text x="49" y="437" font-size="20" font-weight="600" text-anchor="middle" fill="#ffa198">!</text>
+<rect x="112" y="407" width="54" height="46" rx="4" fill="#6b2f00"/>
+<text x="139" y="437" font-size="20" font-weight="400" text-anchor="middle" fill="#ffdfb6">new</text>
+<rect x="174" y="407" width="54" height="46" rx="4" fill="#6b2f00"/>
+<text x="201" y="437" font-size="20" font-weight="400" text-anchor="middle" fill="#ffdfb6">new</text>
+<rect x="236" y="407" width="54" height="46" rx="4" fill="#0c2d6b"/>
+<text x="263" y="437" font-size="20" font-weight="400" text-anchor="middle" fill="#cae8ff">old</text>
+<text x="310" y="426" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">The power fails in the second</text>
+<text x="310" y="450" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">mark. It still reads as erased.</text>
+<rect x="1" y="470" width="28" height="44" rx="4" fill="#9198a1" stroke="#656c76" stroke-width="2"/>
+<rect x="35" y="470" width="28" height="44" rx="4" fill="#0d1117" stroke="#ffa198" stroke-width="2"/>
+<rect x="69" y="470" width="28" height="44" rx="4" fill="#9198a1" stroke="#656c76" stroke-width="2"/>
+<text x="49" y="499" font-size="20" font-weight="600" text-anchor="middle" fill="#ffa198">!</text>
+<rect x="112" y="469" width="54" height="46" rx="4" fill="#6b2f00"/>
+<text x="139" y="499" font-size="20" font-weight="400" text-anchor="middle" fill="#ffdfb6">new</text>
+<rect x="174" y="469" width="54" height="46" rx="4" fill="#0c2d6b"/>
+<text x="201" y="499" font-size="20" font-weight="400" text-anchor="middle" fill="#cae8ff">old</text>
+<rect x="236" y="469" width="54" height="46" rx="4" fill="#0c2d6b"/>
+<text x="263" y="499" font-size="20" font-weight="400" text-anchor="middle" fill="#cae8ff">old</text>
+<text x="310" y="488" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">The next boot sets it again,</text>
+<text x="310" y="512" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">against C2. The swap is done.</text>
+<rect x="1" y="532" width="28" height="44" rx="4" fill="#9198a1" stroke="#656c76" stroke-width="2"/>
+<rect x="35" y="532" width="28" height="44" rx="4" fill="#0d1117" stroke="#ffa198" stroke-width="2"/>
+<rect x="69" y="532" width="28" height="44" rx="4" fill="#9198a1" stroke="#656c76" stroke-width="2"/>
+<text x="49" y="561" font-size="20" font-weight="600" text-anchor="middle" fill="#ffa198">!</text>
+<rect x="112" y="531" width="54" height="46" rx="4" fill="#0c2d6b"/>
+<text x="139" y="561" font-size="20" font-weight="400" text-anchor="middle" fill="#cae8ff">old</text>
+<rect x="174" y="531" width="54" height="46" rx="4" fill="#0c2d6b"/>
+<text x="201" y="561" font-size="20" font-weight="400" text-anchor="middle" fill="#cae8ff">old</text>
+<rect x="236" y="531" width="54" height="46" rx="4" fill="#0c2d6b"/>
+<text x="263" y="561" font-size="20" font-weight="400" text-anchor="middle" fill="#cae8ff">old</text>
+<text x="310" y="550" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">It still looks erased. The next</text>
+<text x="310" y="574" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">boot copies old over new.</text>
+<path d="M0 601H616" fill="none" stroke="#656c76" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="0" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">406</text>
+<text x="0" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">lines of code</text>
+<text x="146" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">479</text>
+<text x="146" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">to trust</text>
+<text x="242" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">2,207</text>
+<text x="242" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">of proof</text>
+<text x="342" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">10 s</text>
+<text x="342" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">to verify</text>
+<text x="616" y="637" font-size="25" font-weight="600" text-anchor="end" fill="#f0f6fc">156,033,293</text>
+<text x="616" y="662" font-size="20" font-weight="400" text-anchor="end" fill="#9198a1">states in one case</text>
+</svg>
