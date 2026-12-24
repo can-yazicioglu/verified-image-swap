@@ -185,10 +185,12 @@ impl Lines<'_> {
         self.error.get_or_insert(error);
     }
 
-    /// Takes out the first line for which `wanted` gives something.
+    /// Takes out the next line if `wanted` gives something for it. The lines have to stand in the
+    /// order in which they come true.
     fn take<T>(&mut self, wanted: impl Fn(&Line) -> Option<T>) -> Option<T> {
-        let at = self.open.iter().position(|line| wanted(line).is_some())?;
-        wanted(self.open.remove(at))
+        let found = wanted(self.open.first()?)?;
+        self.open.remove(0);
+        Some(found)
     }
 }
 

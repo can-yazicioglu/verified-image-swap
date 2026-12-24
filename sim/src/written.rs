@@ -27,6 +27,7 @@ use crate::due::Failure;
 use crate::flash::{Cut, Op};
 use crate::places::{Places, Sector};
 use std::fmt;
+use std::str::FromStr;
 
 /// One line of a power-on.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -131,11 +132,19 @@ impl Header {
         let unknown = || format!("cannot read `{line}`");
         let (key, value) = line.split_once(' ').ok_or_else(unknown)?;
         match key {
-            "layout" => self.layout = Some(value.parse().map_err(|()| unknown())?),
-            "contract" => self.contract = Some(value.parse().map_err(|()| unknown())?),
-            "n" => self.image_sectors = Some(value.parse().map_err(|_| unknown())?),
-            "U" => self.units = Some(value.parse().map_err(|_| unknown())?),
-            "failure" => {
+            "layout" if self.layout.is_none() => {
+                self.layout = Some(value.parse().map_err(|()| unknown())?)
+            }
+            "contract" if self.contract.is_none() => {
+                self.contract = Some(value.parse().map_err(|()| unknown())?)
+            }
+            "n" if self.image_sectors.is_none() => {
+                self.image_sectors = Some(parse_number(value).ok_or_else(unknown)?)
+            }
+            "U" if self.units.is_none() => {
+                self.units = Some(parse_number(value).ok_or_else(unknown)?)
+            }
+            "failure" if self.failure.is_none() => {
                 let failure = Failure::ALL.into_iter().find(|f| f.to_string() == value);
                 self.failure = Some(failure.ok_or_else(unknown)?);
             }
@@ -168,12 +177,21 @@ fn parse_line(line: &str, places: &Places) -> Result<Line, String> {
         "ask" => Ok(Call::Ask),
         _ => Err(unknown()),
     };
-    let number = |word: &str| word.parse().map_err(|_| unknown());
+    let number = |word: &str| parse_number(word).ok_or_else(unknown);
     let op = |text: &str| parse_op(text, places).ok_or_else(unknown);
-    let contents = |text: &str| -> Result<Vec<Content>, String> {
+    // One content for a program step, and one for each unit of the sector for an erase.
+    let contents = |text: &str, op: Op| -> Result<Vec<Content>, String> {
         let words = text.strip_prefix("leaves ").ok_or_else(unknown)?.split(' ');
-        words
-            .map(|word| Content::parse(word).ok_or_else(unknown))
+        let (sector, first, units) = match op {
+            Op::Erase(sector) => (sector, 0, places.case.units),
+            Op::Program(sector, unit, _) => (sector, unit, 1),
+        };
+        if words.clone().count() != units as usize {
+            return Err(format!("`{line}` should list {units} contents"));
+        }
+        (first..)
+            .zip(words)
+            .map(|(unit, word)| parse_content(word, sector, unit, places).ok_or_else(unknown))
             .collect()
     };
     match (&words[..], &parts[1..]) {
@@ -183,7 +201,8 @@ fn parse_line(line: &str, places: &Places) -> Result<Line, String> {
         }
         (["read", read, "of", who], [unit, shows]) => {
             let (sector, unit) = parse_unit(unit, places).ok_or_else(unknown)?;
-            let shows = shows.strip_prefix("shows ").and_then(Content::parse);
+            let shows = shows.strip_prefix("shows ");
+            let shows = shows.and_then(|word| parse_content(word, sector, unit, places));
             Ok(Line::Read {
                 number: number(read)?,
                 call: call(who)?,
@@ -207,17 +226,7 @@ fn parse_line(line: &str, places: &Places) -> Result<Line, String> {
             let cut = match (*moment, left) {
                 ("before", []) => Cut::Before,
                 ("after", []) => Cut::After,
-                ("during", [left]) => {
-                    let left = contents(left)?;
-                    let units = match op {
-                        Op::Erase(_) => places.case.units as usize,
-                        Op::Program(..) => 1,
-                    };
-                    if left.len() != units {
-                        return Err(format!("`{line}` should list {units} contents"));
-                    }
-                    Cut::During(left)
-                }
+                ("during", [left]) => Cut::During(contents(left, op)?),
                 _ => return Err(unknown()),
             };
             Ok(Line::IsCut(call(who)?, number(step)?, op, cut))
@@ -226,8 +235,9 @@ fn parse_line(line: &str, places: &Places) -> Result<Line, String> {
             Ok(Line::Starts(call(who)?, number(step)?, op(what)?))
         }
         ([who, "goes", "on", "after", "step", step], [what, "not allowed", left]) => {
-            match contents(left)?[..] {
-                [left] => Ok(Line::GoesOn(call(who)?, number(step)?, op(what)?, left)),
+            let op = op(what)?;
+            match contents(left, op)?[..] {
+                [left] => Ok(Line::GoesOn(call(who)?, number(step)?, op, left)),
                 _ => Err(unknown()),
             }
         }
@@ -240,10 +250,26 @@ fn parse_op(text: &str, places: &Places) -> Option<Op> {
         ["erase", sector] => Some(Op::Erase(parse_sector(sector, places)?)),
         ["program", unit, content] => {
             let (sector, unit) = parse_unit(unit, places)?;
-            Some(Op::Program(sector, unit, Content::parse(content)?))
+            let content = parse_content(content, sector, unit, places)?;
+            Some(Op::Program(sector, unit, content))
         }
         _ => None,
     }
+}
+
+/// The content of this unit, written in the one way that is right for it, see [`name`]. A number says
+/// how many steps are done, or one more than that, so it is never larger than the number of steps.
+fn parse_content(word: &str, sector: Sector, unit: u32, places: &Places) -> Option<Content> {
+    if parse_number(word).is_some_and(|number: u32| number > places.case.steps()) {
+        return None;
+    }
+    Content::parse(word).filter(|&content| name(sector, unit, content) == word)
+}
+
+/// A number has one spelling, without a sign and without zeros in front.
+fn parse_number<T: FromStr + ToString>(text: &str) -> Option<T> {
+    let number: T = text.parse().ok()?;
+    (number.to_string() == text).then_some(number)
 }
 
 fn parse_sector(text: &str, places: &Places) -> Option<Sector> {
@@ -253,7 +279,7 @@ fn parse_sector(text: &str, places: &Places) -> Option<Sector> {
 
 fn parse_unit(text: &str, places: &Places) -> Option<(Sector, u32)> {
     let (sector, unit) = text.strip_suffix(']')?.rsplit_once('[')?;
-    let unit = unit.parse().ok().filter(|&unit| unit < places.case.units)?;
+    let unit = parse_number(unit).filter(|&unit| unit < places.case.units)?;
     Some((parse_sector(sector, places)?, unit))
 }
 
