@@ -3,7 +3,7 @@ name = "verified-image-swap"
 version = "1.0.0"
 edition = "2021"
 license = "MIT"
-description = "A firmware image swap that survives power cuts, with proofs in Verus"
+description = "Exchanges two firmware images in flash, with proofs about power cuts under two contracts"
 repository = "https://github.com/can-yazicioglu/verified-image-swap"
 publish = false
 
@@ -23,12 +23,12 @@ manual_range_contains = "allow"
 
 [workspace]
 members = ["sim"]
-# So that `cargo test` and `cargo run` find the brute force as well.
+# So that `cargo test` and `cargo run` find the search for power cuts as well.
 default-members = [".", "sim"]
 
 [profile.release]
 overflow-checks = true
 
-# The tests of the brute force go through some hundred thousand states.
+# The tests of the search go through some hundred thousand states.
 [profile.test]
 opt-level = 2
