@@ -48,6 +48,15 @@ impl Findings {
     }
 }
 
+/// How often a search has called the library. This is less than once for each state, because states
+/// that differ only in what the library does not read are run together.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Work {
+    pub runs: u64,
+    /// So many of the runs were cut.
+    pub cut_runs: u64,
+}
+
 /// A power-on state and what is due there. Nothing is due any more once an image is lost.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 struct Key {
@@ -137,6 +146,7 @@ pub struct Search<'a> {
     asked: Map<Key, u64>,
     findings: Findings,
     failed_at: BTreeMap<Failure, u32>,
+    work: Work,
 }
 
 impl<'a> Search<'a> {
@@ -160,6 +170,7 @@ impl<'a> Search<'a> {
             asked: Map::default(),
             findings: Findings::default(),
             failed_at: BTreeMap::new(),
+            work: Work::default(),
         };
         let state = search.state_of_device();
         let due = Some(Due::at_rest(Order::XY));
@@ -205,6 +216,10 @@ impl<'a> Search<'a> {
         self.count();
         self.findings.is_complete = true;
         self.findings.clone()
+    }
+
+    pub fn work(&self) -> Work {
+        self.work
     }
 
     /// Runs a boot from the present state, and a request after it.
@@ -299,6 +314,8 @@ impl<'a> Search<'a> {
         script: &mut Script,
         cut: Option<(u32, Cut)>,
     ) -> End {
+        self.work.runs += 1;
+        self.work.cut_runs += u64::from(cut.is_some());
         let units = self.places.case.units as usize;
         for (index, sector) in self.device.memory.chunks_mut(units).enumerate() {
             let id = match state.sector(index) {

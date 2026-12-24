@@ -3,7 +3,7 @@ use crate::case::{Case, Contract, Layout};
 use crate::device::library;
 use crate::due::Failure;
 use crate::places::Places;
-use crate::search::{Findings, Search};
+use crate::search::{Findings, Search, Work};
 use crate::written::WrittenRun;
 
 /// All cases in the order of the table, or only those with images of one sector.
@@ -24,6 +24,7 @@ pub fn cases(quick: bool) -> Vec<Case> {
 pub struct Outcome {
     pub case: Case,
     pub findings: Findings,
+    pub work: Work,
     /// The shortest run to a failure, if the case should hold.
     pub surprise: Option<WrittenRun>,
 }
@@ -34,6 +35,7 @@ impl Outcome {
         let program = library(&places);
         let mut search = Search::new(&places, &*program);
         let findings = search.run();
+        let work = search.work();
         let first = findings
             .failures
             .iter()
@@ -44,6 +46,7 @@ impl Outcome {
         Outcome {
             case,
             findings,
+            work,
             surprise,
         }
     }
@@ -125,6 +128,8 @@ impl Outcome {
             ("verdict", string(self.verdict())),
             ("power_on_states", number(self.counted(findings.states))),
             ("cuts", number(self.counted(findings.cuts))),
+            ("runs", number(self.counted(self.work.runs))),
+            ("cut_runs", number(self.counted(self.work.cut_runs))),
             (
                 "forbidden_step",
                 number(self.cuts_until(Failure::ForbiddenStep)),
@@ -192,7 +197,7 @@ pub fn summary(outcomes: &[Outcome]) -> String {
         .filter(|outcome| !outcome.is_as_expected())
         .count()
     {
-        0 => text.push_str("\nThis is what the proofs say.\n"),
+        0 => text.push_str("\nThese are the verdicts of the proofs, which `make verify` checks.\n"),
         wrong => text.push_str(&format!("\n{wrong} cases are not as the proofs say.\n")),
     }
     if let Some(run) = outcomes

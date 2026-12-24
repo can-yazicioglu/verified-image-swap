@@ -69,8 +69,8 @@ fn the_quick_exploration_is_the_same_every_time() {
     assert!(text(&first).lines().all(|line| line.len() <= 80));
     let line = "    {\"layout\": \"L1\", \"contract\": \"C2\", \"n\": 1, \"U\": 3, \
                 \"verdict\": \"broken\", \"power_on_states\": null, \"cuts\": null, \
-                \"forbidden_step\": 1, \"wrong_order\": 1, \"image_lost\": 1, \
-                \"other_failure\": null},";
+                \"runs\": null, \"cut_runs\": null, \"forbidden_step\": 1, \
+                \"wrong_order\": 1, \"image_lost\": 1, \"other_failure\": null},";
     assert!(
         first_json.lines().any(|found| found == line),
         "{first_json}"
