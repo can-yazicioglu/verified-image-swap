@@ -225,11 +225,14 @@ class TwoLogs(Swap):
         base = flash.read(log, 0)
         if not self.is_number(base) or base == self.steps:
             return None
-        unit = 1
-        while unit < self.units and flash.read(log, unit) != ONES:
-            unit += 1
-        done = base + unit - 1
-        return done if done < self.steps else None
+        done = base
+        for unit in range(1, self.units):
+            if flash.read(log, unit) == ONES:
+                break
+            done += 1
+            if done == self.steps:
+                return None
+        return done
 
     def open(self, flash: Flash, current: int, k: int) -> tuple[int, int]:
         """Start the other log with base k and make it the current one."""
