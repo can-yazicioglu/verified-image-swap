@@ -3,7 +3,9 @@
 # make demo      one power cut loses an image, step by step. RUN=file tells another run
 # make firmware  the size on two instruction sets
 # make lines     how much code and how much proof
-# make results   runs all of it and writes results/
+# make faults    plants every fault and sees which checks notice (almost half an hour)
+# make results   runs all of it and writes results/ and the pages that are made from it
+#                (half an hour)
 #
 # If there is a file for it in results/, a target compares what it finds with that file and fails if it
 # is not the same. Only `make results` writes these files.
@@ -16,9 +18,9 @@ PYTHON = python3
 CUTS = cargo run --quiet --locked --release --package power-cuts --
 RUN = counterexamples/L1_C2_image-lost.txt
 
-.PHONY: check test search verify demo firmware lines results python build
+.PHONY: check test search claims verify demo firmware lines faults results python build
 
-check: python test search
+check: python test search claims
 	@echo "All checks passed. The proofs have a check of their own: make verify"
 
 test: build
@@ -39,6 +41,9 @@ search: build
 	cmp target/results/model.json results/model.json
 	$(CUTS) replay counterexamples/*.txt
 	$(PYTHON) -m model replay counterexamples/*.txt
+
+claims:
+	$(PYTHON) tools/report.py
 
 verify: python
 	$(PYTHON) tools/proofs.py
@@ -62,6 +67,9 @@ firmware: python
 lines: python
 	$(PYTHON) tools/lines.py
 
+faults: python
+	$(PYTHON) tools/faults.py
+
 results: python build
 	$(CUTS) explore --json results/cuts.json
 	$(CUTS) cost > results/cost.txt
@@ -71,3 +79,6 @@ results: python build
 	$(PYTHON) tools/proofs.py --write
 	$(PYTHON) tools/size.py --write
 	$(PYTHON) tools/lines.py --write
+	$(PYTHON) tools/report.py --write
+	$(PYTHON) tools/faults.py --write
+	$(PYTHON) tools/report.py --write

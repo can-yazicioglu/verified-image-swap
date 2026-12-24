@@ -1,0 +1,44 @@
+# Planted faults
+
+A check that never fails says little. So `make faults` plants the faults of
+[`faults/faults.toml`](../faults/faults.toml) one at a time in a copy of the repository, and looks at
+what the checks say.
+
+The faults are slips that are easy to make: a missing or a wrong step, a wrong order, a wrong number, a
+promise that says too little. They show that the checks can fail, not that nothing else could get
+through. To test statements with planted faults and with proofs of what they say is the method of
+IronSpec (row 39 of [sources.md](sources.md)). What each check should say stands in the same file, and
+`make faults` compares.
+
+## In the compiled code
+
+- **The power cuts find**: the first case in which the search with the compiled library ends in another
+  way than without the fault, for images of one sector.
+- **Verus refuses**: the functions whose proof does not go through any more.
+
+The proofs miss one of these {IN_THE_COMPILED_CODE} faults, and the power cuts {MISSED}. The table says why.
+
+| Fault | The power cuts find | Verus refuses |
+|---|---|---|
+{IN_CODE}
+
+Tests in [`sim/tests/`](../sim/tests) find what the power cuts miss:
+
+{TESTS}
+
+## In the statements and the definitions
+
+With these faults the compiled code is the same as before. Only the proofs can notice them, and they
+notice all {IN_STATEMENTS_COUNT}.
+
+| Fault | Verus refuses |
+|---|---|
+{IN_STATEMENTS}
+
+## In the checks themselves
+
+Each of these commands passes without the fault.
+
+| Fault | Check that fails |
+|---|---|
+{CHECKS}

@@ -1,0 +1,79 @@
+{
+  "cases": 54,
+  "most_states": 156033293,
+  "runs_for_them": 940702,
+  "runs_with_a_cut": 67524,
+  "cuts_until_failure": {
+    "L1 under C2": {
+      "forbidden_step": 1,
+      "wrong_order": 1,
+      "image_lost": 1
+    },
+    "L1 under C3": {
+      "forbidden_step": 1,
+      "wrong_order": 1,
+      "image_lost": 1
+    },
+    "L2 under C3": {
+      "forbidden_step": null,
+      "wrong_order": 1,
+      "image_lost": 1
+    },
+    "L3 under C3": {
+      "forbidden_step": null,
+      "wrong_order": 1,
+      "image_lost": 1
+    }
+  },
+  "verified": 137,
+  "errors": 0,
+  "faults": {
+    "planted": 94,
+    "refused_by_the_proof": 93,
+    "in_the_compiled_code": 39,
+    "found_by_power_cuts": 29,
+    "found_by_other_tests": 10,
+    "in_the_checks": 34
+  },
+  "lines": {
+    "compiled": 406,
+    "trusted": 479,
+    "statements_and_proofs": 2207
+  },
+  "size": {
+    "riscv32imc-unknown-none-elf": {
+      "L1": {
+        "swap": 358,
+        "helpers": 0,
+        "together": 358
+      },
+      "L2": {
+        "swap": 842,
+        "helpers": 0,
+        "together": 842
+      },
+      "L3": {
+        "swap": 932,
+        "helpers": 398,
+        "together": 1330
+      }
+    },
+    "thumbv6m-none-eabi": {
+      "L1": {
+        "swap": 292,
+        "helpers": 438,
+        "together": 730
+      },
+      "L2": {
+        "swap": 688,
+        "helpers": 472,
+        "together": 1160
+      },
+      "L3": {
+        "swap": 784,
+        "helpers": 986,
+        "together": 1770
+      }
+    }
+  }
+}

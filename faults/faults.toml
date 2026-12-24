@@ -1,0 +1,1391 @@
+# Faults that are planted on purpose, to see that the checks notice them.
+#
+# `make faults` takes a copy of the repository, replaces `old` by `new` in `file`, and runs the checks
+# on the copy. `proof` and `cuts` say what is expected:
+#   proof = "refused"        Verus does not accept the changed code
+#   proof = "accepted"       it does, and `why_accepted` says why
+#   cuts  = "found"          the power cuts on the compiled code lead to another outcome
+#   cuts  = "not found"      they do not, and `why` says why. `test` names a test in sim/tests/ that
+#                            fails instead
+#   cuts  = "same code"      only a statement has changed, so the compiled code is what it was
+# `sample` marks the faults that are planted on every push, about one for each layer. The last part of
+# the file plants faults in the checks themselves. There `run` has to fail and to say what stands in
+# `says`.
+
+# L1, marks and a flag
+
+[[fault]]
+name = "The flag is always erased before the marks, also when it is not set"
+file = "src/marks/flag_and_marks.rs"
+old = "let is_set = !reads_ones(&flash.read(self.flag, 0)?);"
+new = "let is_set = true;"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The flag is always erased after the marks, also when it is set"
+file = "src/marks/flag_and_marks.rs"
+old = "let is_set = !reads_ones(&flash.read(self.flag, 0)?);"
+new = "let is_set = false;"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The flag is erased only when it is set"
+file = "src/marks/flag_and_marks.rs"
+old = '''
+        if !is_set {
+            flash.erase(self.flag)?;
+        }
+'''
+new = ''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The marks of the last swap are not erased"
+file = "src/marks/flag_and_marks.rs"
+old = '''
+        flash.erase(self.marks)?;
+'''
+new = ''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The flag is set before the marks are erased"
+sample = true
+file = "src/marks/flag_and_marks.rs"
+old = '''
+        flash.erase(self.marks)?;
+        proof {
+            count_marks(flash@[self.marks as int], 0, 0, self.steps as int);
+        }
+        if !is_set {
+            flash.erase(self.flag)?;
+        }
+        let asked = flash.program(self.flag, 0, &zeros());
+'''
+new = '''
+        if !is_set {
+            flash.erase(self.flag)?;
+        }
+        flash.program(self.flag, 0, &zeros())?;
+        let asked = flash.erase(self.marks);
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A mark counts only when it is complete"
+file = "src/marks/flag_and_marks.rs"
+old = "if reads_ones(&flash.read(self.marks, done)?) {"
+new = "if !reads_zeros(&flash.read(self.marks, done)?) {"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The last mark is not read"
+file = "src/marks/flag_and_marks.rs"
+old = "while done < self.steps\n"
+new = "while done < self.steps - 1\n"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The mark goes one unit too far"
+file = "src/marks/flag_and_marks.rs"
+old = "let marked = flash.program(self.marks, done, &zeros());"
+new = "let marked = flash.program(self.marks, done + 1, &zeros());"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "No marks at all"
+file = "src/marks/flag_and_marks.rs"
+old = "let marked = flash.program(self.marks, done, &zeros());"
+new = "let marked: Result<(), F::Error> = Ok(());"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The marks of L1 may have room for one copy too few"
+file = "src/marks/flag_and_marks.rs"
+old = "self.steps <= units &&"
+new = "self.steps - 1 <= units &&"
+proof = "refused"
+cuts = "not found"
+why = "The search uses only sectors in which the marks have room."
+test = "only_marks_that_have_room_are_taken"
+
+# Three records in turn, L2
+
+[[fault]]
+name = "The factory leaves the second record as it is"
+file = "src/marks/rotating_records.rs"
+old = "        flash.erase(self.records[1])?;\n"
+new = ""
+proof = "refused"
+cuts = "not found"
+why = "It takes a small number that stands there before."
+test = "no_image_is_lost_with_other_units_sizes_and_places"
+
+[[fault]]
+name = "A record is written without an erase"
+file = "src/marks/rotating_records.rs"
+old = "let erased = flash.erase(sector);"
+new = "let erased: Result<(), F::Error> = Ok(());"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The wrong old record is overwritten"
+sample = true
+file = "src/marks/rotating_records.rs"
+old = "let at = (newest.at + 1) % 3;"
+new = "let at = (newest.at + 2) % 3;"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The numbers do not start again at 0"
+file = "src/marks/rotating_records.rs"
+old = '''
+        let number = if newest.number == self.steps {
+            0
+        } else {
+            newest.number + 1
+        };
+'''
+new = '''
+        let number = newest.number + 1;
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The highest number counts as the newest"
+file = "src/marks/rotating_records.rs"
+old = '''
+        if self.follows(z, x) && !self.follows(x, y) {
+            Ok(Newest { at: 0, number: x })
+        } else if self.follows(x, y) && !self.follows(y, z) {
+'''
+new = '''
+        if x <= self.steps && (x > y || y > self.steps) && (x > z || z > self.steps) {
+            Ok(Newest { at: 0, number: x })
+        } else if y <= self.steps && (y > z || z > self.steps) {
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "Garbage in all three records counts as a number of steps"
+file = "src/marks/rotating_records.rs"
+old = "Ok(Newest { at: 2, number: 0 })"
+new = "Ok(Newest { at: 2, number: z })"
+proof = "accepted"
+why_accepted = "After a complete `format` only unsteady reads lead to this place, and the proofs count on steady ones."
+cuts = "found"
+
+# Two logs and a pointer, L3
+
+[[fault]]
+name = "The factory leaves the pointer as it is"
+file = "src/marks/two_logs.rs"
+old = '''
+        flash.erase(self.logs[0])?;
+        flash.erase(self.pointer)?;
+'''
+new = '''
+        flash.erase(self.logs[0])?;
+'''
+proof = "refused"
+cuts = "not found"
+why = "It takes zeros in the pointer and a small number in the second log that stand there before."
+test = "no_image_is_lost_with_other_units_sizes_and_places"
+
+[[fault]]
+name = "A boot goes on in the old log"
+file = "src/marks/two_logs.rs"
+old = '''
+        let current = self.find_current(flash)?;
+        self.open_other(flash, current, done)
+'''
+new = '''
+        let current = self.find_current(flash)?;
+        let base = read_number(&flash.read(self.sector(current), 0)?);
+        Ok(Pen { log: current, free: done - base + 1 })
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The pointer is turned before the new log is written"
+sample = true
+file = "src/marks/two_logs.rs"
+old = '''
+        flash.erase(log)?;
+        flash.program(log, 0, &write_number(done))?;
+        proof {
+            count_marks(flash@[log as int], 1, 1, self.units as int);
+            // From here on both logs give a right answer, and only the pointer changes.
+            assert(self.said_by(flash@[log as int]) == due(done as int, self.steps as int));
+            assert(self.said_by(flash@[self.logs[current as int] as int]) == Marks::<W>::job(
+                self,
+                old(flash)@,
+            ));
+        }
+        flash.erase(self.pointer)?;
+        proof {
+            not_both(flash@[self.pointer as int][0].data);
+        }
+        if other == 1 {
+            flash.program(self.pointer, 0, &zeros())?;
+        }
+'''
+new = '''
+        flash.erase(self.pointer)?;
+        proof {
+            not_both(flash@[self.pointer as int][0].data);
+        }
+        if other == 1 {
+            flash.program(self.pointer, 0, &zeros())?;
+        }
+        flash.erase(log)?;
+        flash.program(log, 0, &write_number(done))?;
+        proof {
+            count_marks(flash@[log as int], 1, 1, self.units as int);
+            assert(self.said_by(flash@[log as int]) == due(done as int, self.steps as int));
+            assert(self.said_by(flash@[self.logs[current as int] as int]) == Marks::<W>::job(
+                self,
+                old(flash)@,
+            ));
+        }
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A new log always starts at step 0"
+file = "src/marks/two_logs.rs"
+old = "flash.program(log, 0, &write_number(done))?;"
+new = "flash.program(log, 0, &write_number(0))?;"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The pointer is written without an erase"
+file = "src/marks/two_logs.rs"
+old = '''
+        flash.erase(self.pointer)?;
+        proof {
+            not_both(flash@[self.pointer as int][0].data);
+        }
+        if other == 1 {
+'''
+new = '''
+        proof {
+            not_both(flash@[self.pointer as int][0].data);
+        }
+        if other == 1 {
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A log is taken to be one unit longer than it is"
+file = "src/marks/two_logs.rs"
+old = "if pen.free == self.units {"
+new = "if pen.free > self.units {"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A step is forgotten when a log is full"
+file = "src/marks/two_logs.rs"
+old = "return self.open_other(flash, pen.log, done + 1);"
+new = "return self.open_other(flash, pen.log, done);"
+proof = "refused"
+cuts = "found"
+
+# The swap itself
+
+[[fault]]
+name = "The step is marked before the copy"
+file = "src/swap.rs"
+old = '''
+            let copied = copy_sector(flash, source, target, self.units);
+            proof {
+                self.only_target_changed(m, flash@, step);
+            }
+            copied?;
+            proof {
+                self.slots.homes_move(flash@, step);
+            }
+            let ghost m = flash@;
+            let marked = self.marks.advance(flash, pen, done);
+            proof {
+                self.only_marks_changed(m, flash@, step);
+                self.only_marks_changed(m, flash@, step + 1);
+                self.slots.first_and_last(flash@);
+            }
+            pen = marked?;
+'''
+new = '''
+            let marked = self.marks.advance(flash, pen, done);
+            proof {
+                self.only_marks_changed(m, flash@, step);
+                self.only_marks_changed(m, flash@, step + 1);
+                self.slots.first_and_last(flash@);
+            }
+            pen = marked?;
+            let ghost m = flash@;
+            let copied = copy_sector(flash, source, target, self.units);
+            proof {
+                self.only_target_changed(m, flash@, step + 1);
+            }
+            copied?;
+            proof {
+                self.slots.homes_move(flash@, step);
+            }
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The swap goes on after a copy that failed"
+file = "src/swap.rs"
+old = "            copied?;\n"
+new = "            let _ = copied;\n"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A boot starts one step too late"
+file = "src/swap.rs"
+old = "Some(done) => done,\n        };"
+new = "Some(done) => if done + 1 < 3 * self.slots.len { done + 1 } else { done },\n        };"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A boot starts one step too early"
+file = "src/swap.rs"
+old = "Some(done) => done,\n        };"
+new = "Some(done) => if done > 0 { done - 1 } else { 0 },\n        };"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The last step is left out"
+file = "src/swap.rs"
+old = "if done == 3 * self.slots.len {"
+new = "if done == 3 * self.slots.len - 1 {"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A second request starts the swap again"
+file = "src/swap.rs"
+old = '''
+        if self.marks.load(flash)?.is_some() {
+            return Ok(());
+        }
+'''
+new = ''
+proof = "refused"
+cuts = "not found"
+why = "The search asks only after a boot, and then nothing is due."
+test = "a_second_request_changes_nothing"
+
+[[fault]]
+name = "A slot is filled before it is saved"
+file = "src/slots.rs"
+old = '''
+            0 => (a, self.scratch),
+            1 => (b, a),
+'''
+new = '''
+            0 => (b, a),
+            1 => (a, self.scratch),
+'''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The scratch sector may lie in slot B"
+file = "src/slots.rs"
+old = "\n            && self.scratch < a + len) && !(b <= self.scratch && self.scratch < b + len)"
+new = "\n            && self.scratch < a + len)"
+proof = "refused"
+cuts = "not found"
+why = "The search uses only sectors that fit."
+test = "only_sectors_that_exist_and_are_all_different_are_taken"
+
+[[fault]]
+name = "The marks may lie in the scratch sector"
+file = "src/swap.rs"
+old = "&& marks.avoid(slots.b, slots.len) && marks.avoid(slots.scratch, 1) {"
+new = "&& marks.avoid(slots.b, slots.len) {"
+proof = "refused"
+cuts = "not found"
+why = "The search uses only sectors that fit."
+test = "only_sectors_that_exist_and_are_all_different_are_taken"
+
+[[fault]]
+name = "The end of a slot is computed with an overflow"
+file = "src/slots.rs"
+old = "len <= sectors && a <= sectors - len && b <= sectors"
+new = "len <= sectors && a + len <= sectors && b <= sectors"
+proof = "refused"
+cuts = "not found"
+why = "It takes a sector number close to the largest one."
+test = "sector_numbers_close_to_the_largest_one_do_not_overflow"
+
+[[fault]]
+name = "A number is written with two bytes only"
+file = "src/marks/units.rs"
+old = "data[2] = (v / 256 / 256 % 256) as u8;"
+new = "data[2] = 0;"
+proof = "refused"
+cuts = "not found"
+why = "It takes an image of more than 21,845 sectors."
+test = "images_with_many_sectors_are_exchanged_as_well"
+
+# The copy of a sector
+
+[[fault]]
+name = "The last unit of a sector is not copied"
+file = "src/copy.rs"
+old = "while u < units\n"
+new = "while u + 1 < units\n"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "One byte of a unit is lost"
+sample = true
+file = "src/copy.rs"
+old = "let data = flash.read(source, u)?;"
+new = "let mut data = flash.read(source, u)?;\n        if W > 1 {\n            data[1] = 0xff;\n        }"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The fifth byte of a unit is lost"
+file = "src/copy.rs"
+old = "let data = flash.read(source, u)?;"
+new = "let mut data = flash.read(source, u)?;\n        if W > 4 {\n            data[4] = 0xff;\n        }"
+proof = "refused"
+cuts = "not found"
+why = "The search uses units of four bytes."
+test = "no_image_is_lost_with_other_units_sizes_and_places"
+
+[[fault]]
+name = "A copy goes on after a read that failed"
+file = "src/copy.rs"
+old = "let data = flash.read(source, u)?;"
+new = "let data = match flash.read(source, u) {\n            Ok(data) => data,\n            Err(_) => [0;W],\n        };"
+proof = "refused"
+cuts = "not found"
+why = "On the simulated flash of the search a read never fails."
+test = "no_image_is_lost_with_other_units_sizes_and_places"
+
+[[fault]]
+name = "The target is not erased"
+file = "src/copy.rs"
+old = "    flash.erase(target)?;\n"
+new = ""
+proof = "refused"
+cuts = "found"
+
+# The statements
+
+[[fault]]
+name = "The table says that L1 holds under C2"
+file = "src/theorems.rs"
+old = "Layout::FlagAndMarks { .. } => contract is ZeroRetry,"
+new = "Layout::FlagAndMarks { .. } => true,"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "L1 itself says that it holds under C2"
+file = "src/marks/flag_and_marks.rs"
+old = "        contract is ZeroRetry\n"
+new = "        true\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The price of L3 allows 200 erases for each cut"
+file = "src/theorems.rs"
+old = "Layout::TwoLogs { .. } => 3 * len + 6 + 3 * cuts,"
+new = "Layout::TwoLogs { .. } => 3 * len + 6 + 200 * cuts,"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The price of L3 is one erase too low"
+file = "src/theorems.rs"
+old = "Layout::TwoLogs { .. } => 3 * len + 6 + 3 * cuts,"
+new = "Layout::TwoLogs { .. } => 3 * len + 5 + 3 * cuts,"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "One of the two images may get lost"
+sample = true
+file = "src/model.rs"
+old = "    &&& image(after, a, n) == image(before, b, n)\n    &&& image(after, b, n) == image(before, a, n)\n"
+new = "    &&& image(after, a, n) == image(before, b, n)\n    &&& image(after, b, n) == image(before, b, n)\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "One update exchanges the images even if the request was cut"
+file = "src/theorems.rs"
+old = "            ||| !got_through && in_place(before, after, slots.a, slots.b, slots.len)\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "One update says nothing about the images if the request was cut"
+file = "src/theorems.rs"
+old = "            ||| !got_through && in_place(before, after, slots.a, slots.b, slots.len)\n"
+new = "            ||| !got_through\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A request that was cut always counts"
+file = "src/theorems.rs"
+old = """
+            ||| in_place(day.written, next.flash, a, b, len)
+            ||| exchanged(day.written, next.flash, a, b, len)
+"""
+new = """
+            exchanged(day.written, next.flash, a, b, len)
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Nothing is said about a request that got through in a life"
+file = "src/theorems.rs"
+old = "        Request::Complete => exchanged(day.written, next.flash, a, b, len),\n"
+new = """
+        Request::Complete => {
+            ||| in_place(day.written, next.flash, a, b, len)
+            ||| exchanged(day.written, next.flash, a, b, len)
+        },
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A request that was cut is reported as complete"
+file = "src/theorems.rs"
+old = """
+            } else if swap.request(device).is_ok() {
+                Request::Complete
+            } else {
+                Request::Cut
+            };
+"""
+new = """
+            } else if swap.request(device).is_ok() {
+                Request::Cut
+            } else {
+                Request::Complete
+            };
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The theorems say nothing about L1"
+file = "src/theorems.rs"
+old = "Layout::FlagAndMarks { marks, .. } => W >= 1 && m[marks as int].len() >= 3 * len,"
+new = "Layout::FlagAndMarks { marks, .. } => false,"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "One update counts on two images that are different"
+file = "src/theorems.rs"
+old = """
+        layout.holds_under(old(device).run().contract),
+    ensures
+        ({
+            let (before, after) = (old(device)@, final(device)@);
+            ||| exchanged(before"""
+new = """
+        layout.holds_under(old(device).run().contract),
+        image(old(device)@, slots.a, slots.len) != image(old(device)@, slots.b, slots.len),
+    ensures
+        ({
+            let (before, after) = (old(device)@, final(device)@);
+            ||| exchanged(before"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The theorems are about L2 in sectors of at most ten units only"
+file = "src/theorems.rs"
+old = "Layout::RotatingRecords { records } => W >= 4 && m[records[0] as int].len() >= 1,"
+new = "Layout::RotatingRecords { records } => W >= 4 && 1 <= m[records[0] as int].len() <= 10,"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The theorems are about images of one or two sectors only"
+file = "src/theorems.rs"
+old = "        &&& 1 <= len <= u32::MAX / 3\n"
+new = "        &&& 1 <= len <= 2\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "One update promises something about images of up to three sectors only"
+file = "src/theorems.rs"
+old = """
+            let (before, after) = (old(device)@, final(device)@);
+            ||| exchanged(before, after, slots.a, slots.b, slots.len)
+"""
+new = """
+            let (before, after) = (old(device)@, final(device)@);
+            ||| slots.len > 3
+            ||| exchanged(before, after, slots.a, slots.b, slots.len)
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Without a cut one update gets through with small images only"
+file = "src/theorems.rs"
+old = """
+        old(device).run().cuts_left == 0 ==> got_through,
+        untouched_but("""
+new = """
+        old(device).run().cuts_left == 0 && slots.len <= 3 ==> got_through,
+        untouched_but("""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "In a life only images of up to three sectors stay without a request"
+file = "src/theorems.rs"
+old = "        Request::NotMade => in_place(day.written, next.flash, a, b, len),\n"
+new = "        Request::NotMade => len > 3 || in_place(day.written, next.flash, a, b, len),\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Only the sectors of a small flash count as untouched"
+file = "src/model.rs"
+old = "0 <= s < before.len() && !sectors.contains(s) ==> #[trigger] after[s] == before[s]"
+new = "0 <= s < before.len() < 12 && !sectors.contains(s) ==> #[trigger] after[s] == before[s]"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "With a new image any sector may change if the images have more than three"
+file = "src/theorems.rs"
+old = "    &&& only_image_changed(day.flash, day.written, b, len)\n"
+new = "    &&& len > 3 || only_image_changed(day.flash, day.written, b, len)\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Any number of power-ons can go by before the first day of large images"
+file = "src/theorems.rs"
+old = "    ensures\n        days@.len() > 0,\n        0 <= days@[0].number <= old(device).run().cuts_left - days@[0].cuts_left,\n"
+new = "    ensures\n        days@.len() > 0,\n        slots.len > 3 || 0 <= days@[0].number <= old(device).run().cuts_left - days@[0].cuts_left,\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Cuts are not counted if the images have more than three sectors"
+file = "src/theorems.rs"
+old = "    &&& missing + cut_requests == day.cuts_left - next.cuts_left\n"
+new = "    &&& len > 3 || missing + cut_requests == day.cuts_left - next.cuts_left\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Nothing is said about requests after the third power-on"
+file = "src/theorems.rs"
+old = "                request is NotMade <==> !(number < wishes@.len() && wishes@[number])\n            },\n        days@.last()"
+new = "                number > 2 || (request is NotMade <==> !(number < wishes@.len() && wishes@[number]))\n            },\n        days@.last()"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A life with more than two wishes may end before the last one"
+file = "src/theorems.rs"
+old = "        days@.last().number >= wishes@.len(),\n"
+new = "        wishes@.len() > 2 || days@.last().number >= wishes@.len(),\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The last day of a life need not say how many cuts are left"
+file = "src/theorems.rs"
+old = "        days@.last().cuts_left == final(device).run().cuts_left,\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The theorems are about slots that lie side by side only"
+file = "src/theorems.rs"
+old = "        &&& used.no_duplicates()\n"
+new = "        &&& used.no_duplicates()\n        &&& slots.b == slots.a + len || slots.a == slots.b + len\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The first sectors are left out of what is untouched"
+file = "src/model.rs"
+old = "0 <= s < before.len() && !sectors.contains(s) ==> #[trigger] after[s] == before[s]"
+new = "7 <= s < before.len() && !sectors.contains(s) ==> #[trigger] after[s] == before[s]"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "All sectors count as untouched"
+file = "src/model.rs"
+old = "0 <= s < before.len() && !sectors.contains(s) ==> #[trigger] after[s] == before[s]"
+new = "0 <= s < before.len() && !sectors.contains(s) ==> #[trigger] after[s] == after[s]"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Images that are in place count as exchanged"
+file = "src/model.rs"
+old = """
+    &&& after.len() == before.len()
+    &&& image(after, a, n) == image(before, b, n)
+    &&& image(after, b, n) == image(before, a, n)
+"""
+new = """
+    ||| in_place(before, after, a, b, n)
+    ||| {
+        &&& after.len() == before.len()
+        &&& image(after, a, n) == image(before, b, n)
+        &&& image(after, b, n) == image(before, a, n)
+    }
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "In a life boots can fail without a cut"
+file = "src/theorems.rs"
+old = "    &&& missing + cut_requests == day.cuts_left - next.cuts_left\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "In the story of a life the application gives up after a boot that was cut"
+file = "src/theorems.rs"
+old = """
+                days = days.push(day);
+            }
+        }
+        i += 1;
+"""
+new = """
+                days = days.push(day);
+            }
+        } else {
+            break;
+        }
+        i += 1;
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "In the story of a life nobody asks for a swap"
+file = "src/theorems.rs"
+old = "let request = if !wishes[i] {"
+new = "let request = if !wishes[i] || i < wishes.len() {"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The price of an update holds for small images only"
+file = "src/theorems.rs"
+old = "        layout.keeps_to_price(old(device)@, slots) ==> {\n"
+new = "        slots.len <= 3 && layout.keeps_to_price(old(device)@, slots) ==> {\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "In the story of a life the application writes to slot B after it has asked"
+file = "src/theorems.rs"
+old = """
+            device.write_image(swap.slots.b, swap.slots.len);
+            let ghost written = device@;
+            proof {
+                swap.a_new_image_may_come(flash, written);
+            }
+            let request = if !wishes[i] {
+                Request::NotMade
+            } else if swap.request(device).is_ok() {
+                Request::Complete
+            } else {
+                Request::Cut
+            };
+"""
+new = """
+            let request = if !wishes[i] {
+                Request::NotMade
+            } else if swap.request(device).is_ok() {
+                Request::Complete
+            } else {
+                Request::Cut
+            };
+            device.write_image(swap.slots.b, swap.slots.len);
+            let ghost written = device@;
+            proof {
+                swap.a_new_image_may_come(flash, written);
+            }
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A new image can change other sectors as well"
+file = "src/model.rs"
+old = """
+    &&& forall|s: int|
+        0 <= s < before.len() && !(a <= s < a + n) ==> #[trigger] after[s] == before[s]
+"""
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "L3 keeps to its price only if one log has much more room than it needs"
+file = "src/theorems.rs"
+old = "Layout::TwoLogs { logs, .. } => 3 * slots.len < m[logs[0] as int].len(),"
+new = "Layout::TwoLogs { logs, .. } => 6 * slots.len < m[logs[0] as int].len(),"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The price of an update is left out"
+file = "src/theorems.rs"
+old = '''
+        layout.keeps_to_price(old(device)@, slots) ==> {
+            let cuts = old(device).run().cuts_left - final(device).run().cuts_left;
+            final(device).run().erases <= old(device).run().erases + layout.price(
+                slots.len as int,
+                cuts,
+            )
+        },
+'''
+new = ''''''
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A boot that finds nothing to do may leave its traces"
+file = "src/swap.rs"
+old = "Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@,"
+new = "Ok(Boot::NothingToDo) => !before.due && after == before,"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A cut may throw a boot back"
+file = "src/swap.rs"
+old = "                &&& steps >= 0\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A request may leave its traces although a swap is due"
+file = "src/swap.rs"
+old = "            self.meaning(old(flash)@).due ==> final(flash)@ == old(flash)@,\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Nothing is said about slot A when a new image comes"
+file = "src/swap.rs"
+old = """
+                b: image(after, self.slots.b, self.slots.len),
+                ..self.meaning(before)
+"""
+new = """
+                a: self.meaning(after).a,
+                b: image(after, self.slots.b, self.slots.len),
+                ..self.meaning(before)
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A new image may come while a swap is due"
+file = "src/swap.rs"
+old = """
+            !self.meaning(before).due,
+            only_image_changed(before, after, self.slots.b, self.slots.len),
+"""
+new = """
+            only_image_changed(before, after, self.slots.b, self.slots.len),
+"""
+proof = "refused"
+cuts = "same code"
+
+# The definitions that have to be trusted
+
+[[fault]]
+name = "The flash does not promise steady reads of a unit that was cut"
+file = "src/flash.rs"
+old = "            r matches Ok(data) ==> data == old(self)@[sector as int][unit as int].data,\n"
+new = """
+            r matches Ok(data) ==> {
+                let read = old(self)@[sector as int][unit as int];
+                read.past is CutInErase || read.past is CutInProgram || data == read.data
+            },
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The flash does not promise that an erase that is cut leaves the other sectors alone"
+file = "src/model.rs"
+old = """
+pub open spec fn cut_in_erase<const W: usize>(before: Memory<W>, s: int, after: Memory<W>) -> bool {
+    &&& only_sector_changed(before, after, s)
+"""
+new = """
+pub open spec fn cut_in_erase<const W: usize>(before: Memory<W>, s: int, after: Memory<W>) -> bool {
+    &&& after.len() == before.len()
+    &&& forall|t: int| 0 <= t < before.len() ==> (#[trigger] after[t]).len() == before[t].len()
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The flash promises that an erase that is cut leaves bytes in the first unit that are all alike"
+file = "src/flash.rs"
+old = "                ||| cut_in_erase(old(self)@, sector as int, final(self)@)\n"
+new = """
+                ||| {
+                    let cut = final(self)@[sector as int];
+                    &&& cut_in_erase(old(self)@, sector as int, final(self)@)
+                    &&& cut.len() > 0 ==> forall|i: int|
+                        0 <= i < W ==> #[trigger] cut[0].data[i] == cut[0].data[0]
+                }
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The flash promises that an erase that is cut leaves the same in every unit but the first"
+file = "src/flash.rs"
+old = "                ||| cut_in_erase(old(self)@, sector as int, final(self)@)\n"
+new = """
+                ||| {
+                    let cut = final(self)@[sector as int];
+                    &&& cut_in_erase(old(self)@, sector as int, final(self)@)
+                    &&& forall|u: int| 0 < u < cut.len() ==> (#[trigger] cut[u]).data == cut[1].data
+                }
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The flash promises that all bytes of a unit that was cut are alike"
+file = "src/flash.rs"
+old = "                ||| cut_in_program(old(self)@, sector as int, unit as int, final(self)@)\n"
+new = """
+                ||| {
+                    let cut = final(self)@[sector as int][unit as int].data;
+                    &&& cut_in_program(old(self)@, sector as int, unit as int, final(self)@)
+                    &&& forall|i: int| 0 <= i < W ==> #[trigger] cut[i] == cut[0]
+                }
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "An erase can go uncounted"
+file = "src/flash.rs"
+old = "            final(self).run().erases == old(self).run().erases + 1,\n"
+new = "            final(self).run().erases <= old(self).run().erases + 1,\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Nobody has to ask the contract before a program step"
+file = "src/flash.rs"
+old = "            old(self).run().contract.allows(old(self)@[sector as int][unit as int], *data),\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "C1 lets zeros go over any unit that reads as erased"
+file = "src/model.rs"
+old = "self is ZeroRetry && unit.past is CutInProgram && is_ones(unit.data) && is_zeros(data)"
+new = "self is ZeroRetry && is_ones(unit.data) && is_zeros(data)"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "C1 lets zeros go over a unit after an erase that was cut"
+file = "src/model.rs"
+old = "self is ZeroRetry && unit.past is CutInProgram && is_ones(unit.data) && is_zeros(data)"
+new = "self is ZeroRetry && !(unit.past is Programmed) && is_ones(unit.data) && is_zeros(data)"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A program step that is cut leaves the old content"
+sample = true
+file = "src/model.rs"
+old = "    &&& after[s][u].past is CutInProgram\n"
+new = "    &&& after[s][u].past is CutInProgram\n    &&& after[s][u].data == before[s][u].data\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A unit that was cut counts as fresh"
+file = "src/model.rs"
+old = "    &&& after[s][u].past is CutInProgram\n"
+new = "    &&& after[s][u].past is Erased\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A program step that is cut can damage its whole sector"
+file = "src/model.rs"
+old = "    &&& only_unit_changed(before, after, s, u)\n    &&& after[s][u].past is CutInProgram\n"
+new = "    &&& only_sector_changed(before, after, s)\n    &&& after[s][u].past is CutInProgram\n    &&& forall|v: int|\n        0 <= v < after[s].len() ==> #[trigger] after[s][v] == before[s][v] || after[s][v].past is CutInProgram\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "An erase that is cut leaves the same content in every unit"
+file = "src/model.rs"
+old = "    &&& forall|u: int| 0 <= u < after[s].len() ==> (#[trigger] after[s][u]).past is CutInErase\n"
+new = "    &&& forall|u: int|\n        0 <= u < after[s].len() ==> (#[trigger] after[s][u]).past is CutInErase && after[s][u].data == after[s][0].data\n"
+proof = "refused"
+cuts = "same code"
+
+# A shortcut in a proof
+
+[[fault]]
+name = "A proof is cut short with an assumption"
+file = "src/copy.rs"
+old = "    flash.erase(target)?;\n"
+new = "    assume(false);\n    flash.erase(target)?;\n"
+proof = "refused"
+cuts = "same code"
+
+# The checks themselves
+
+[[check]]
+name = "Verus is told to trust the swap"
+file = "src/swap.rs"
+old = "    pub fn boot<F: Flash<W>>"
+new = "    #[verus::trusted]\n    pub fn boot<F: Flash<W>>"
+run = "python3 tools/check_trusted.py"
+says = "trusted is"
+
+[[check]]
+name = "An assumption stands in a file that is trusted as a whole"
+file = "src/model.rs"
+old = "verus! {\n"
+new = "verus! {\n\nproof fn anything_goes()\n    ensures\n        false,\n{\n    assume(false);\n}\n"
+run = "python3 tools/check_trusted.py"
+says = "assume(false)"
+
+[[check]]
+name = "A string hides an assumption"
+file = "src/model.rs"
+old = """
+pub open spec fn exchanged<const W: usize>("""
+new = """
+pub proof fn anything_goes()
+    ensures
+        false,
+{
+    let link = "https://example.org"; assume(false);
+}
+
+pub open spec fn exchanged<const W: usize>("""
+run = "python3 tools/check_trusted.py"
+says = "a string"
+
+[[check]]
+name = "An assumption stands between two lines that look like the ends of a comment"
+file = "src/model.rs"
+old = "verus! {\n"
+new = "verus! {\n\n// /*\nproof fn anything_goes()\n    ensures\n        false,\n{\n    assume(false);\n}\n// */\n"
+run = "python3 tools/check_trusted.py"
+says = "assume(false)"
+
+[[check]]
+name = "The prover takes the size of a type for granted"
+file = "src/model.rs"
+old = "verus! {\n"
+new = "verus! {\n\nglobal size_of usize == 8;\n"
+run = "python3 tools/check_trusted.py"
+says = "a shortcut: global size_of usize == 8;"
+
+[[check]]
+name = "The compiler gets other code than the prover"
+file = "src/copy.rs"
+old = "    flash.erase(target)?;\n"
+new = "    #[cfg(not(verus_only))]\n    let units = units - 1;\n    flash.erase(target)?;\n"
+run = "python3 tools/check_trusted.py"
+says = "an attribute that is not known"
+
+[[check]]
+name = "The compiler starts from another file than the prover"
+file = "Cargo.toml"
+old = "name = \"image_swap\"\n"
+new = "name = \"image_swap\"\npath = \"src/swap.rs\"\n"
+run = "python3 tools/check_trusted.py"
+says = "the compiler may not start from the file that is proved"
+
+[[check]]
+name = "The compiler is another version of Rust than the one of Verus"
+file = "rust-toolchain.toml"
+old = "channel = \"1.100.1\"\n"
+new = "channel = \"nightly\"\n"
+run = "python3 tools/check_trusted.py"
+says = "another version of Rust than the one of Verus"
+
+[[check]]
+name = "The compiler gets other code for units of eight bytes"
+file = "src/copy.rs"
+old = "let data = flash.read(source, u)?;\n"
+new = "let data = flash.read(source, u)?;\n        let data = if cfg !(verus_only) || W != 8 { data } else { [0;W] };\n"
+run = "python3 tools/check_trusted.py"
+says = "a macro that is not known"
+
+[[check]]
+name = "The compiler gets a crate that the prover does not know"
+file = "Cargo.toml"
+old = "\n[lints.rust]\n"
+new = "\n[target.'cfg(all())'.dependencies]\ncore = { package = \"power-cuts\", path = \"sim\" }\n\n[lints.rust]\n"
+run = "python3 tools/check_trusted.py"
+says = "target: this can change what the compiler sees"
+
+[[check]]
+name = "A module for the prover has a module of its own"
+file = "src/lemmas.rs"
+old = "verus! {\n"
+new = "mod more;\n\nverus! {\n"
+run = "python3 tools/check_trusted.py"
+says = "what makes a type or gives it methods is ['mod more']"
+
+[[check]]
+name = "A trait could have a method that one of the prover hides"
+file = "src/marks/units.rs"
+old = "verus! {\n"
+new = "verus! {\n\npub trait Put {\n    fn set(&mut self, at: usize, byte: u8);\n}\n"
+run = "python3 tools/check_trusted.py"
+says = "other traits than"
+
+[[check]]
+name = "A macro hides behind a word of the language"
+file = "src/copy.rs"
+old = "use crate::prelude::*;\n"
+new = "use crate::prelude::*;\nuse core::include as by;\n"
+run = "python3 tools/check_trusted.py"
+says = "an import under another name"
+
+[[check]]
+name = "The compiler leaves out a statement that the prover sees"
+file = "src/marks/units.rs"
+old = "    data[2] = (v / 256 / 256 % 256) as u8;\n"
+new = "    #[cfg(verus_only)]\n    {\n        data[2] = (v / 256 / 256 % 256) as u8;\n    }\n"
+run = "python3 tools/check_trusted.py"
+says = "only for the prover is"
+
+[[check]]
+name = "The prover takes a method that the compiler does not know"
+file = "src/lemmas.rs"
+old = "verus! {\n"
+new = "verus! {\n\nimpl<const W: usize, M: Marks<W>> Swap<W, M> {\n    fn units_to_copy(&self) -> u32 {\n        self.units\n    }\n}\n"
+run = "python3 tools/check_trusted.py"
+says = "what makes a type or gives it methods is ['impl Swap']"
+
+[[check]]
+name = "A type within a function makes a method of the prover look harmless"
+file = "src/witness.rs"
+old = "verus! {\n"
+new = "verus! {\n\nfn nothing() {\nstruct TwoLogs {}\n}\n\nimpl TwoLogs {\n    fn units_in_a_log(&self) -> u32 {\n        self.units\n    }\n}\n"
+run = "python3 tools/check_trusted.py"
+says = "'struct TwoLogs', 'impl TwoLogs'"
+
+[[check]]
+name = "The prover gets a type that hides one of the language"
+file = "src/prelude.rs"
+old = "pub use vstd::prelude::*;\n"
+new = "pub use vstd::prelude::*;\n#[cfg(verus_only)]\npub use crate::model::u16;\n"
+run = "python3 tools/check_trusted.py"
+says = "is not what this script expects"
+
+[[check]]
+name = "Code that nobody proves stands between two parts that are proved"
+file = "src/copy.rs"
+old = "\n} // verus!\n"
+new = """
+
+}
+
+pub fn erase_twice<const W: usize, F: Flash<W>>(flash: &mut F, sector: u32) -> Result<(), F::Error> {
+    flash.erase(sector)?;
+    flash.erase(sector)
+}
+
+verus! {
+
+} // verus!
+"""
+run = "python3 tools/check_trusted.py"
+says = "code outside of verus!"
+
+[[check]]
+name = "The tests of the definitions drop out"
+file = "src/lib.rs"
+old = "#[cfg(verus_only)]\nmod witness;\n"
+new = ""
+run = "python3 tools/proofs.py"
+says = "This is not what results/proofs.json says"
+
+[[check]]
+name = "The theorems cover L2 under C1 only"
+file = "src/theorems.rs"
+old = "Layout::RotatingRecords { .. } => true,"
+new = "Layout::RotatingRecords { .. } => contract is ZeroRetry,"
+run = "python3 tools/report.py"
+says = "not covered by the theorems"
+
+[[check]]
+name = "The simulated flash allows a second attempt under C2"
+file = "sim/src/case.rs"
+old = "match self == Contract::C1 && content == Content::ONES {"
+new = "match content == Content::ONES {"
+run = "cargo run --quiet --locked --release --package power-cuts -- explore --quick"
+says = "THIS IS NOT AS EXPECTED"
+
+[[check]]
+name = "The simulated flash allows a second attempt under C1 also after an erase that was cut"
+file = "sim/src/flash.rs"
+old = "self.memory[at] = self.torn(content, Takes::Nothing);"
+new = "self.memory[at] = self.torn(content, self.places.case.contract.takes_after_a_cut(content));"
+run = "cargo test --quiet --locked --package power-cuts --test flash_rules"
+says = "no_contract_allows_zeros_over_other_ones"
+
+[[check]]
+name = "The search takes ones that an erase has left that was cut for fresh ones"
+file = "sim/src/torn.rs"
+old = "damaged(places, sector, unit, content, Takes::Nothing)"
+new = "damaged(places, sector, unit, content, places.case.contract.takes_after_a_cut(content))"
+run = "cargo test --quiet --locked --release --package power-cuts --test exploration"
+says = "quick_exploration"
+
+[[check]]
+name = "The search lets no new image come in"
+file = "sim/src/search/mod.rs"
+old = "(renamed != state).then_some(renamed)"
+new = "None.or((renamed == state).then_some(renamed))"
+run = "cargo test --quiet --locked --package power-cuts --test broken_layouts"
+says = "a_log_cannot_be_continued_if_there_is_only_one_attempt"
+
+[[check]]
+name = "The search does not mind if a boot says that it has swapped although nobody has asked"
+file = "sim/src/due.rs"
+old = "self.request != Request::None || reply == Reply::NothingToDo"
+new = "self.request != Request::None || reply != Reply::Asked"
+run = "cargo test --quiet --locked --package power-cuts --test broken_layouts"
+says = "a_boot_must_not_say_that_it_has_swapped_if_nobody_has_asked"
+
+[[check]]
+name = "The search does not mind if a request is refused"
+file = "sim/src/search/mod.rs"
+old = "self.note_fault(Fault::RequestRefused, 0);"
+new = ""
+run = "cargo test --quiet --locked --package power-cuts --test broken_layouts"
+says = "a_request_must_not_be_refused_if_nothing_is_due"
+
+[[check]]
+name = "The search does not mind if the library goes on after a cut"
+file = "sim/src/search/real_cuts.rs"
+old = "End::Fault(fault) => self.note_fault(fault, 1),"
+new = "End::Fault(_) => {}"
+run = "cargo test --quiet --locked --package power-cuts --test broken_layouts"
+says = "an_error_of_the_flash_must_not_be_hidden"
+
+[[check]]
+name = "A counterexample says something else"
+file = "counterexamples/L1_C2_image-lost.txt"
+old = "is cut during step 10, program M[1] ZEROS, leaves ONES"
+new = "is cut during step 10, program M[1] ZEROS, leaves ZEROS"
+run = "cargo run --quiet --locked --release --package power-cuts -- replay counterexamples/L1_C2_image-lost.txt"
+says = "DOES NOT HAPPEN"
+
+[[check]]
+name = "The same counterexample in the model"
+file = "counterexamples/L1_C2_image-lost.txt"
+old = "is cut during step 10, program M[1] ZEROS, leaves ONES"
+new = "is cut during step 10, program M[1] ZEROS, leaves ZEROS"
+run = "python3 -m model replay counterexamples/L1_C2_image-lost.txt"
+says = "does not come true"
+
+[[check]]
+name = "The model forgets that an erase can be cut"
+file = "model/graph.py"
+old = "            for torn in self.erase(place, old):\n"
+new = "            for torn in self.erase(place, old)[:0]:\n"
+run = "python3 -m unittest --quiet model.test_model"
+says = "FAILED"
+
+[[check]]
+name = "The model allows zeros again after an erase that was cut"
+file = "model/flash.py"
+old = "            return [tuple(map(Unit, torn)) for torn in product(*self.marks[name])]\n"
+new = "            again = self.contract.takes_after\n            return [tuple(Unit(c, again(True, c)) for c in torn) for torn in product(*self.marks[name])]\n"
+run = "python3 -m unittest --quiet model.test_model"
+says = "FAILED"
+
+[[check]]
+name = "The model lets no new image come in"
+file = "model/graph.py"
+old = "        return put(state, self.scratch, self.outdated[key])\n"
+new = "        return state\n"
+run = "python3 -m unittest --quiet model.test_model"
+says = "FAILED"
+
+[[check]]
+name = "The two searches count one state differently"
+file = "results/model.json"
+old = '"power_on_states": 2140,'
+new = '"power_on_states": 2141,'
+run = "python3 tools/report.py"
+says = "only one of the searches finds"
+
+[[check]]
+name = "A fault drops out of the list"
+file = "faults/faults.toml"
+old = "[[fault]]\nname = \"The step is marked before the copy\""
+new = "[[left_out]]\nname = \"The step is marked before the copy\""
+run = "python3 tools/report.py"
+says = "has other faults than"
