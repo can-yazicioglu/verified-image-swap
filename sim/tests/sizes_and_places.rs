@@ -1,6 +1,6 @@
 //! What the search does not try: sectors that do not fit, marks that have no room, sector numbers close
-//! to 2^32, large images, a second request, garbage in all records of L2, and a chip that refuses a
-//! second attempt.
+//! to 2^32, large images, a second request, garbage in all records of L2, a chip that refuses a second
+//! attempt, and the example in docs/contracts.md.
 use image_swap::marks::Marks;
 use image_swap::{Boot, Flash, Slots, Swap};
 use std::collections::{HashMap, HashSet};
@@ -351,4 +351,63 @@ fn ask_twice<M: Marks<4>>(swap: &Swap<4, M>, start: &Sparse) {
             assert_eq!(swap.boot(&mut before.clone()), Ok(Boot::NothingToDo));
         }
     }
+}
+
+#[derive(Debug)]
+enum Error {
+    Sectors,
+    Flash,
+}
+
+impl From<()> for Error {
+    fn from(_: ()) -> Error {
+        Error::Flash
+    }
+}
+
+/// The three calls of the example one after the other.
+#[rustfmt::skip]
+fn example(mut flash: Sparse) -> Result<Sparse, Error> {
+    // In docs/contracts.md:
+    use image_swap::{Slots, Swap};
+
+    // Error is a type of your own. Two slots of six sectors each
+    let slots = Slots { a: 16, b: 22, scratch: 28, len: 6 };
+    // Two logs and a pointer
+    let swap = Swap::with_two_logs(&flash, slots, [29, 30], 31)
+        .ok_or(Error::Sectors)?;
+
+    // Factory, until it gets through
+    swap.format(&mut flash)?;
+
+    // Boot loader, at each power-on
+    // Start slot A only after Ok
+    swap.boot(&mut flash)?;
+
+    // Application, to ask for the swap
+    swap.request(&mut flash)?;
+    // Up to here.
+    Ok(flash)
+}
+
+#[test]
+fn the_example_in_the_docs_is_this_one_and_works() {
+    let between = |text: &str, start: &str, end: &str| -> Vec<String> {
+        let text = text.split_once(start).unwrap().1.split_once(end).unwrap().0;
+        text.lines().map(|line| line.trim().to_string()).collect()
+    };
+    let printed = between(include_str!("../../docs/contracts.md"), "```rust\n", "```");
+    let here = include_str!("sizes_and_places.rs");
+    let compiled = between(here, "// In docs/contracts.md:\n", "    // Up to here.");
+    assert_eq!(printed, compiled);
+
+    let slots = slots(16, 22, 28, 6);
+    let mut flash = example(Sparse::with_images(32, 256, slots)).unwrap();
+    assert!(!flash.is_exchanged(slots));
+    let swap = Swap::with_two_logs(&flash, slots, [29, 30], 31).unwrap();
+    assert_eq!(swap.boot(&mut flash), Ok(Boot::Swapped));
+    assert!(flash.is_exchanged(slots));
+    // Without room for the marks there is no swap.
+    let small = example(Sparse::with_images(32, 1, slots));
+    assert!(matches!(small, Err(Error::Sectors)));
 }
