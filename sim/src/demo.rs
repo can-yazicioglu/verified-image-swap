@@ -13,6 +13,8 @@ use crate::written::{name, wrap, Line, WrittenRun};
 
 /// The story fits a terminal of this many columns.
 const WIDTH: usize = 80;
+/// What a call does stands to the right of its name.
+const INDENT: usize = 11;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Style {
@@ -31,8 +33,13 @@ pub fn tell(run: &WrittenRun, colours: bool) -> Result<String, String> {
         text: String::new(),
     };
     story.opening(run);
-    for (number, (calls, lines)) in (1..).zip(power_ons.iter().zip(&run.power_ons)) {
-        story.power_on(number, calls, lines);
+    let mut title = "POWER-ON 1".to_string();
+    for (next, (calls, lines)) in (2..).zip(power_ons.iter().zip(&run.power_ons)) {
+        story.power_on(&title, calls, lines);
+        title = match calls.last().map(|call| &call.end) {
+            Some(End::PowerCut) => format!("POWER-ON {next}, after the power cut"),
+            _ => format!("POWER-ON {next}, after a normal restart"),
+        };
     }
     let last = power_ons.last().and_then(|calls| calls.last());
     story.ending(run, last.expect("a run has at least one call"));
@@ -56,11 +63,26 @@ impl Story<'_> {
         };
         self.line(Style::Strong, &title);
         self.line(Style::Strong, &"=".repeat(title.len()));
-        self.paragraph(
-            "A device has two firmware images, X in slot A and Y in slot B. An update exchanges \
-             them, sector by sector, with the help of a scratch sector T. Each sector takes three \
-             copies:",
-        );
+        let layout = match run.case.layout {
+            Layout::L1 => "L1, one mark a copy and a flag",
+            Layout::L2 => "L2, three records in turn",
+            Layout::L3 => "L3, two logs and a pointer",
+        };
+        let contract = match run.case.contract {
+            Contract::C1 => "C1, zero again",
+            Contract::C2 => "C2, one attempt",
+            Contract::C3 => "C3, unsteady reads",
+        };
+        self.paragraph(&format!("Layout {layout}. Contract {contract}."));
+        let size = match run.case.image_sectors {
+            1 => "one sector".to_string(),
+            sectors => format!("{sectors} sectors"),
+        };
+        self.paragraph(&format!(
+            "A device has two firmware images, X, the old one, in slot A and Y, the new one, in \
+             slot B. Here an image has {size}. An update exchanges the images, sector by sector, \
+             with the help of a scratch sector T. Each sector takes three copies:"
+        ));
         self.blank();
         self.line(
             Style::Plain,
@@ -73,9 +95,10 @@ impl Story<'_> {
         self.blank();
         let marks: &[&str] = match run.case.layout {
             Layout::L1 => &[
-                "F           the flag. It is set when a swap is due.",
+                "F           the flag. The marks count only while it is set.",
                 "M           one mark for each copy that is done.",
                 "A mark that reads as erased is not set. Everything else counts as set.",
+                "A boot goes on at the first mark that is not set, and does not look further.",
             ],
             Layout::L2 => &[
                 "R[0] R[1] R[2]   three records, written in turn. Each one is a number:",
@@ -105,6 +128,10 @@ impl Story<'_> {
                  power was cut can read differently every time, until the next erase."
             }
         });
+        self.paragraph(
+            "A unit is the smallest piece of flash that can be programmed. Each sign in the \
+             brackets below stands for one unit:",
+        );
         self.blank();
         self.line(
             Style::Plain,
@@ -124,9 +151,9 @@ impl Story<'_> {
     }
 
     /// The flash when the power comes on, and what the library makes of it.
-    fn power_on(&mut self, number: usize, calls: &[Played], lines: &[Line]) {
+    fn power_on(&mut self, title: &str, calls: &[Played], lines: &[Line]) {
         self.blank();
-        self.line(Style::Strong, &format!("POWER-ON {number}"));
+        self.line(Style::Strong, title);
         self.picture(&calls[0].before);
         for played in calls {
             let mut own = lines.iter().rev();
@@ -135,8 +162,11 @@ impl Story<'_> {
             let begin = self.text.len();
             self.call(played, last);
             // The name of the call stands in front of its first line.
-            let name = format!("  {:<6}", played.call.to_string());
-            self.text.replace_range(begin..begin + name.len(), &name);
+            let name = match played.call {
+                Call::Boot => "  boot",
+                Call::Ask => "  request",
+            };
+            self.text.replace_range(begin..begin + name.len(), name);
         }
     }
 
@@ -355,9 +385,20 @@ impl Story<'_> {
         }
         self.paragraph(&format!("In short: {}", run.comment.join(" ")));
         self.paragraph(
-            "All of this was just now read and done by the compiled library, on a simulated flash. \
-             To see which layouts survive every cut: make check",
+            "The compiled library has just done all of this, on a simulated flash. The folder \
+             counterexamples has six more runs, for example:",
         );
+        self.blank();
+        let other = match (self.places.case.layout, self.places.case.image_sectors) {
+            (Layout::L1, 1) => "L1_C2_mixture",
+            (Layout::L3, _) => "L2_C3_image-lost",
+            _ => "L3_C3_image-lost",
+        };
+        self.line(
+            Style::Plain,
+            &format!("    make demo RUN=counterexamples/{other}.txt"),
+        );
+        self.paragraph("To see which layouts get through every cut: make check");
     }
 
     /// Whether one of the slots holds this image.
@@ -422,8 +463,8 @@ impl Story<'_> {
 
     /// One thing that a call does, indented so that the name of the call has room.
     fn deed(&mut self, style: Style, text: &str) {
-        for line in wrap(text, WIDTH - 8) {
-            self.line(style, &format!("        {line}"));
+        for line in wrap(text, WIDTH - INDENT) {
+            self.line(style, &format!("{:INDENT$}{line}", ""));
         }
     }
 
