@@ -10,20 +10,46 @@ permissions:
 jobs:
   proofs:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned Rust
         run: rustup toolchain install
       - name: Verify
         run: make verify
+      - name: Count the lines of code and of proof
+        run: make lines
 
-  library:
+  power-cuts:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned Rust
         run: rustup toolchain install
-      - name: Build for two microcontrollers
+      - name: Tests, both searches and the claims of the README
+        run: make check
+      - name: The slow test, which repeats larger sizes without shortcuts
+        run: cargo test --quiet --locked --release --package power-cuts -- --ignored
+      - name: Format and lints
+        run: cargo fmt --all --check && cargo clippy --quiet --all-targets -- --deny warnings
+
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust
+        run: rustup toolchain install
+      - name: Build for two instruction sets
         run: make firmware
+
+  faults:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust
+        run: rustup toolchain install
+      - name: Plant one fault for each layer
+        run: python3 tools/faults.py --sample
