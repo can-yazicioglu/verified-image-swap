@@ -71,7 +71,7 @@ impl Fate for Plan {
         contents[self.picks[self.used - 1].0]
     }
 
-    fn forbidden(&mut self, step: u32, op: Op) -> Option<Content> {
+    fn forbidden(&mut self, step: u32, op: Op, _old: Content) -> Option<Content> {
         panic!("step {step} is not allowed: {op:?}");
     }
 }

@@ -44,8 +44,8 @@ pub trait Fate {
     fn shaky_read(&mut self, read: u32, sector: Sector, unit: u32, left: Content) -> Content;
 
     /// The contract does not allow this step. Either it is carried out all the same and leaves
-    /// this content, or the run stops here.
-    fn forbidden(&mut self, step: u32, op: Op) -> Option<Content>;
+    /// this content, or the run stops here. `old` is what the unit holds now.
+    fn forbidden(&mut self, step: u32, op: Op, old: Content) -> Option<Content>;
 }
 
 /// The power stays on, and the run stops at a step that is not allowed.
@@ -60,7 +60,7 @@ impl Fate for NoCuts {
         left
     }
 
-    fn forbidden(&mut self, _step: u32, _op: Op) -> Option<Content> {
+    fn forbidden(&mut self, _step: u32, _op: Op, _old: Content) -> Option<Content> {
         None
     }
 }
@@ -268,7 +268,7 @@ impl Flash<4> for SimFlash<'_> {
         let allowed = self.places.case.contract.allows(self.memory[at], written);
         let mut left = written;
         if !allowed {
-            match self.fate.forbidden(self.steps, op) {
+            match self.fate.forbidden(self.steps, op, self.memory[at].content) {
                 Some(anything) => left = anything,
                 None => return self.stop(Stop::Forbidden),
             }

@@ -116,7 +116,7 @@ impl Fate for CutAfter {
         left
     }
 
-    fn forbidden(&mut self, _step: u32, _op: Op) -> Option<Content> {
+    fn forbidden(&mut self, _step: u32, _op: Op, _old: Content) -> Option<Content> {
         None
     }
 }

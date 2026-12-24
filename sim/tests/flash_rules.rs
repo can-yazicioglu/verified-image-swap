@@ -33,7 +33,7 @@ impl Fate for Plan {
         self.shown.remove(0)
     }
 
-    fn forbidden(&mut self, _: u32, _: Op) -> Option<Content> {
+    fn forbidden(&mut self, _: u32, _: Op, _: Content) -> Option<Content> {
         self.forbidden
     }
 }

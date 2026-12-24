@@ -232,7 +232,7 @@ impl Fate for Lines<'_> {
         })
     }
 
-    fn forbidden(&mut self, step: u32, op: Op) -> Option<Content> {
+    fn forbidden(&mut self, step: u32, op: Op, _old: Content) -> Option<Content> {
         let answer = self.take(|line| match line {
             Line::GoesOn(_, s, _, left) if *s == step => Some(Some(*left)),
             Line::Starts(_, s, _) if *s == step => Some(None),

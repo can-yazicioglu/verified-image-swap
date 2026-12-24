@@ -17,7 +17,7 @@ power on
   boot goes on after step 5, program M[1] ZEROS, not allowed, leaves ONES
   boot returns SWAPPED
 power on
-  boot goes on after step 5, program M[1] ZEROS, not allowed, leaves ZEROS
+  boot goes on after step 5, program M[1] ZEROS, not allowed, leaves ONES
   boot goes on after step 10, program M[2] ZEROS, not allowed, leaves ZEROS
   boot returns SWAPPED
   lost A[0]

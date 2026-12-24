@@ -87,13 +87,14 @@ pub struct Scripted<'a> {
 }
 
 impl Scripted<'_> {
-    /// Picks `first` or one of the other contents that are listed for this unit.
-    fn pick(&mut self, sector: Sector, unit: u32, first: Content) -> Content {
+    /// Picks one of `first`, or one of the other contents that are listed for this unit.
+    fn pick(&mut self, sector: Sector, unit: u32, first: &[Content]) -> Content {
         let listed = &self.options.listed[self.places.index_of(sector)][unit as usize];
-        let mut others = listed.iter().filter(|&&content| content != first);
-        match self.script.pick(1 + others.clone().count()) {
-            0 => first,
-            other => *others.nth(other - 1).expect("one of the options"),
+        let mut others = listed.iter().filter(|content| !first.contains(content));
+        let pick = self.script.pick(first.len() + others.clone().count());
+        match pick.checked_sub(first.len()) {
+            None => first[pick],
+            Some(other) => *others.nth(other).expect("one of the options"),
         }
     }
 }
@@ -105,15 +106,18 @@ impl Fate for Scripted<'_> {
     }
 
     fn shaky_read(&mut self, _read: u32, sector: Sector, unit: u32, left: Content) -> Content {
-        self.pick(sector, unit, left)
+        self.pick(sector, unit, &[left])
     }
 
-    fn forbidden(&mut self, _step: u32, op: Op) -> Option<Content> {
+    fn forbidden(&mut self, _step: u32, op: Op, old: Content) -> Option<Content> {
         let Op::Program(sector, unit, written) = op else {
             unreachable!("an erase is always allowed");
         };
         if self.places.case.contract.reads_are_steady() {
-            Some(self.pick(sector, unit, written))
+            // The first pick is a step that has no effect at all.
+            let first = [old, written];
+            let first = &first[usize::from(old == written)..];
+            Some(self.pick(sector, unit, first))
         } else {
             // The unit is shaky now. What it shows is picked at every read.
             Some(written)
