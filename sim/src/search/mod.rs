@@ -1,19 +1,22 @@
 //! The exhaustive search over all power-on states of a case.
 //!
-//! From every power-on state the library runs once, without a cut. This run also shows what every
-//! cut does: until the cut nothing is different, and after it the RAM is lost. So the contents of
-//! the flash before, during and after every step are the next power-on states.
+//! From every power-on state the library runs without a cut. This run also shows what every cut
+//! does: until the cut nothing is different, and after it the RAM is lost. So the contents of the
+//! flash before, during and after every step are the next power-on states. To see that the library
+//! does stop there, the same run is made again with a real cut at each of these points.
 mod count;
+mod real_cuts;
 mod shortest;
 
 use crate::choices::{Options, Script, Scripted};
 use crate::content::{Content, Image, Unit};
 use crate::device::{Call, Device, End, Fault, Program, Reply};
 use crate::due::{Due, Failure, Order};
-use crate::flash::{Event, Op};
+use crate::flash::{Cut, Event, Op};
 use crate::places::Places;
 use crate::states::{Map, Sectors, Set, State, ANY_TORN, MOST_SECTORS};
 use crate::torn;
+use real_cuts::CutRuns;
 use std::collections::BTreeMap;
 
 /// How far a power-on is from the start. Fewer cuts come first, then fewer power-ons.
@@ -30,7 +33,7 @@ pub struct Findings {
     /// Different power-on states.
     pub states: u64,
     /// Pairs of a power-on state and one way to cut the run that starts there.
-    pub cuts_tried: u64,
+    pub cuts: u64,
     /// The smallest distance of each kind of failure. If the search is complete, a kind that is
     /// missing cannot happen.
     pub failures: BTreeMap<Failure, Distance>,
@@ -128,6 +131,7 @@ pub struct Search<'a> {
     now: u32,
     /// All ways to cut the last run.
     ways: Vec<Way>,
+    cut_runs: CutRuns,
     /// After which boots the application has asked already, and in how many ways that can be cut.
     /// The library keeps nothing in RAM between two calls, so only the state counts.
     asked: Map<Key, u64>,
@@ -152,6 +156,7 @@ impl<'a> Search<'a> {
             waiting: BTreeMap::new(),
             now: 0,
             ways: Vec::new(),
+            cut_runs: CutRuns::default(),
             asked: Map::default(),
             findings: Findings::default(),
             failed_at: BTreeMap::new(),
@@ -187,7 +192,8 @@ impl<'a> Search<'a> {
                 }
                 // The first failure of each kind is the one with the fewest cuts.
                 let all_found = self.failed_at.len() == Failure::ALL.len();
-                // A library that fails without a cut is wrong in itself.
+                // A library that fails without a cut, or goes on after the first one, is wrong in
+                // itself.
                 let hopeless = distance.cuts == 0 && !self.findings.holds();
                 if all_found || hopeless {
                     self.count();
@@ -235,7 +241,7 @@ impl<'a> Search<'a> {
         while let Some(ask) = self.next_run(&mut asks)? {
             self.reach_all_ways(due.map(Due::after_cut));
             if ask.reply == Some(Reply::AlreadyDue) {
-                self.note_fault(Fault::RequestRefused);
+                self.note_fault(Fault::RequestRefused, 0);
             }
             let due = due.map(|due| ask.reply.map_or(due.after_cut(), |reply| due.after(reply)));
             self.reach(ask.after, due, 0);
@@ -248,7 +254,7 @@ impl<'a> Search<'a> {
     /// Makes the next run that is different from the ones before, and collects all ways to cut it.
     fn next_run(&mut self, runs: &mut Runs) -> Result<Option<Run>, LookedInside> {
         while runs.script.next_run() {
-            let end = self.call(runs.call, runs.state, &mut runs.script);
+            let end = self.call(runs.call, runs.state, &mut runs.script, None);
             let open = runs.state.any_torn();
             if open.is_some_and(|index| self.device.consulted & (1 << index) != 0) {
                 return Err(LookedInside);
@@ -256,10 +262,10 @@ impl<'a> Search<'a> {
             let reply = match end {
                 End::Returned(reply) => Some(reply),
                 End::Fault(fault) => {
-                    self.note_fault(fault);
+                    self.note_fault(fault, 0);
                     None
                 }
-                End::PowerCut | End::Forbidden => unreachable!("a script does not stop a run"),
+                End::PowerCut | End::Forbidden => unreachable!("nothing stops this run"),
             };
             // Shaky reads can show many things that make no difference.
             let steps = self
@@ -279,12 +285,20 @@ impl<'a> Search<'a> {
                 self.describes_device(after),
                 "the state is what the flash holds"
             );
+            self.cut_for_real(runs);
             return Ok(Some(Run { reply, after, ways }));
         }
         Ok(None)
     }
 
-    fn call(&mut self, call: Call, state: State, script: &mut Script) -> End {
+    /// Runs a call from this state, with a cut or without one.
+    fn call(
+        &mut self,
+        call: Call,
+        state: State,
+        script: &mut Script,
+        cut: Option<(u32, Cut)>,
+    ) -> End {
         let units = self.places.case.units as usize;
         for (index, sector) in self.device.memory.chunks_mut(units).enumerate() {
             let id = match state.sector(index) {
@@ -298,6 +312,7 @@ impl<'a> Search<'a> {
             places: self.places,
             options: &self.options,
             script,
+            cut,
         };
         self.device.call(call, &mut fate)
     }
@@ -349,7 +364,7 @@ impl<'a> Search<'a> {
             Some(order) if !due.right_orders(reply).contains(&order) => {
                 self.note(Failure::WrongOrder);
             }
-            Some(_) if !due.allows(reply) => self.note_fault(Fault::WorkWhileIdle),
+            Some(_) if !due.allows(reply) => self.note_fault(Fault::WorkWhileIdle, 0),
             Some(_) => {}
         }
         order.map(Due::at_rest)
@@ -370,8 +385,10 @@ impl<'a> Search<'a> {
         self.failed_at.entry(failure).or_insert(self.now);
     }
 
-    fn note_fault(&mut self, fault: Fault) {
-        let distance = self.nodes[self.now as usize].distance;
+    /// Notes a failure of another kind, so many cuts after the present power-on.
+    fn note_fault(&mut self, fault: Fault, more_cuts: u32) {
+        let mut distance = self.nodes[self.now as usize].distance;
+        distance.cuts += more_cuts;
         self.findings.fault.get_or_insert((distance, fault));
     }
 

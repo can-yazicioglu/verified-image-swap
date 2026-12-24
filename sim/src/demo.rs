@@ -356,7 +356,7 @@ impl Story<'_> {
         self.paragraph(&format!("In short: {}", run.comment.join(" ")));
         self.paragraph(
             "All of this was just now read and done by the compiled library, on a simulated flash. \
-             To see which layouts survive every cut: power-cuts explore --quick",
+             To see which layouts survive every cut: make check",
         );
     }
 

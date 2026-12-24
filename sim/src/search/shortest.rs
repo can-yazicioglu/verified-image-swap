@@ -5,7 +5,7 @@
 use super::{Key, Moment, Runs, Search, Way};
 use crate::device::{Call, Reply};
 use crate::due::{Due, Failure};
-use crate::flash::{Cut, Event, Op};
+use crate::flash::{Cut, Event};
 use crate::states::{State, ANY_TORN};
 use crate::written::{Line, WrittenRun};
 
@@ -182,27 +182,8 @@ impl Search<'_> {
             .find(leads_there);
         let way = between_steps.or_else(|| ways().find(leads_there))?;
         let events = &self.device.events;
-        let Event::Step { op, .. } = events[way.event] else {
-            unreachable!("only a step is cut");
-        };
-        let is_step = |event: &&Event| matches!(event, Event::Step { .. });
-        let step = events[..=way.event].iter().filter(is_step).count() as u32;
-        let (before, cut) = match way.moment {
-            Moment::Before => (way.event, Cut::Before),
-            Moment::After => (way.event + 1, Cut::After),
-            Moment::During => {
-                let id = way.state.sector(self.places.index_of(op.sector()));
-                let units = self.sectors.units(id);
-                let units = match op {
-                    Op::Erase(_) => units,
-                    Op::Program(_, unit, _) => &units[unit as usize..][..1],
-                };
-                (
-                    way.event,
-                    Cut::During(units.iter().map(|unit| unit.content).collect()),
-                )
-            }
-        };
+        let (step, op, cut) = self.cut(events, way);
+        let before = way.event + usize::from(cut == Cut::After);
         let mut lines = lines_of(call, &events[..before]);
         lines.push(Line::IsCut(call, step, op, cut));
         Some((lines, way.state))

@@ -5,17 +5,17 @@ use crate::states::{State, ANY_TORN};
 
 impl Search<'_> {
     pub(super) fn count(&mut self) {
-        let (mut states, mut cuts_tried) = (0, 0);
+        let (mut states, mut cuts) = (0, 0);
         for node in &self.nodes {
             // The same flash with something else due is the same state.
             if self.first_due(node.key.state) == Some(node.key.due) {
                 let members = self.members(node.key.state);
                 states += members;
-                cuts_tried += members * node.ways;
+                cuts += members * node.ways;
             }
         }
         self.findings.states = states;
-        self.findings.cuts_tried = cuts_tried;
+        self.findings.cuts = cuts;
     }
 
     /// Something that is due in this state, if the search has been there. Always the same one.

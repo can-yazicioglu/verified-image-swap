@@ -1,4 +1,4 @@
-//! The brute force: the compiled image swap on a simulated flash, with a power cut at every point.
+//! Power cuts on the compiled image swap: the library on a simulated flash, cut at every point.
 //!
 //! The proofs of the library are about a model of flash. This crate comes to the same verdicts in
 //! another way and uses nothing of the proofs. It runs the compiled code as it is, cuts the power

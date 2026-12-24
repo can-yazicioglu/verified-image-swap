@@ -84,7 +84,7 @@ impl Outcome {
     /// One line of the table, and more if something is not as it should be.
     pub fn row(&self) -> String {
         let states = readable(self.counted(self.findings.states));
-        let cuts = readable(self.counted(self.findings.cuts_tried));
+        let cuts = readable(self.counted(self.findings.cuts));
         let [step, order, lost] = Failure::ALL.map(|failure| match self.cuts_until(failure) {
             None if !self.findings.is_complete => "?".to_string(),
             cuts => readable(cuts),
@@ -124,7 +124,7 @@ impl Outcome {
             ("U", self.case.units.to_string()),
             ("verdict", string(self.verdict())),
             ("power_on_states", number(self.counted(findings.states))),
-            ("cuts_tried", number(self.counted(findings.cuts_tried))),
+            ("cuts", number(self.counted(findings.cuts))),
             (
                 "forbidden_step",
                 number(self.cuts_until(Failure::ForbiddenStep)),
@@ -149,14 +149,14 @@ pub fn head() -> String {
         of n sectors with U units each.\n\
         \n\
         states      what the flash can hold when the power comes on\n\
-        cuts tried  all ways to cut the runs that start in these states\n\
+        cuts        all ways to cut the runs that start in these states\n\
         step        cuts until the library starts a step that is not allowed\n\
         order       cuts until a boot returns with the images in the wrong order\n\
         lost        cuts until a boot returns and an image is lost\n\
         -           cannot happen, or not counted because the case is broken\n";
     let titles = columns(
         "layout",
-        ["n", "U", "states", "cuts tried"],
+        ["n", "U", "states", "cuts"],
         "verdict",
         ["step", "order", "lost"],
     );

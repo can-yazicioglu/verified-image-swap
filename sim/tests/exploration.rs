@@ -16,7 +16,7 @@ fn case(layout: Layout, contract: Contract, image_sectors: u32, units: u32) -> C
     }
 }
 
-/// Power-on states and cuts tried of the cases that hold.
+/// Power-on states of the cases that hold, and all ways to cut the runs that start there.
 const COUNTED: [(Layout, u32, u32, u64, u64); 6] = [
     (Layout::L1, 1, 3, 1_900, 105_252),
     (Layout::L2, 1, 1, 492, 30_948),
@@ -50,17 +50,13 @@ fn quick_exploration() {
         assert_eq!(cuts(findings), expected, "{case:?}");
         if case.should_hold() {
             assert!(findings.holds(), "{case:?} {findings:?}");
-            let (.., states, cuts_tried) = COUNTED
+            let (.., states, ways) = COUNTED
                 .into_iter()
                 .find(|(layout, n, units, ..)| {
                     (*layout, *n, *units) == (case.layout, case.image_sectors, case.units)
                 })
                 .expect("a counted case");
-            assert_eq!(
-                (findings.states, findings.cuts_tried),
-                (states, cuts_tried),
-                "{case:?}"
-            );
+            assert_eq!((findings.states, findings.cuts), (states, ways), "{case:?}");
         }
     }
     assert!(outcomes

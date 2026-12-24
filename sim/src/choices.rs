@@ -35,6 +35,14 @@ impl Script {
         false
     }
 
+    /// The picks of the last run once more.
+    pub fn same_picks(&self) -> Script {
+        Script {
+            used: 0,
+            ..self.clone()
+        }
+    }
+
     /// Whether anything was open in the last run.
     pub fn has_picks(&self) -> bool {
         self.used > 0
@@ -69,11 +77,13 @@ impl Options {
     }
 }
 
-/// Runs without a cut in which every open point follows a script.
+/// A run in which every open point follows a script. It has one cut or none.
 pub struct Scripted<'a> {
     pub places: &'a Places,
     pub options: &'a Options,
     pub script: &'a mut Script,
+    /// The number of the step that is hit, and the cut.
+    pub cut: Option<(u32, Cut)>,
 }
 
 impl Scripted<'_> {
@@ -89,8 +99,9 @@ impl Scripted<'_> {
 }
 
 impl Fate for Scripted<'_> {
-    fn power(&mut self, _step: u32, _op: Op) -> Option<Cut> {
-        None
+    fn power(&mut self, step: u32, _op: Op) -> Option<Cut> {
+        let (_, cut) = self.cut.take_if(|(hit, _)| *hit == step)?;
+        Some(cut)
     }
 
     fn shaky_read(&mut self, _read: u32, sector: Sector, unit: u32, left: Content) -> Content {

@@ -68,7 +68,7 @@ fn the_quick_exploration_is_the_same_every_time() {
     assert_eq!(first_json, second_json);
     assert!(text(&first).lines().all(|line| line.len() <= 80));
     let line = "    {\"layout\": \"L1\", \"contract\": \"C2\", \"n\": 1, \"U\": 3, \
-                \"verdict\": \"broken\", \"power_on_states\": null, \"cuts_tried\": null, \
+                \"verdict\": \"broken\", \"power_on_states\": null, \"cuts\": null, \
                 \"forbidden_step\": 1, \"wrong_order\": 1, \"image_lost\": 1, \
                 \"other_failure\": null},";
     assert!(

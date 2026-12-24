@@ -1,7 +1,6 @@
 //! The search again, as plain as possible. It keeps a full copy of the flash for every power-on
-//! state, really cuts the power, runs the library again for every single cut, and lists the
-//! contents of torn units on its own. It is slow. For small sizes it has to find the same as the
-//! fast search.
+//! state, makes every single cut in a run of its own, and lists the contents of torn units on its
+//! own. It is slow. For small sizes it has to find the same as the fast search.
 use power_cuts::case::{Case, Contract, Layout};
 use power_cuts::content::{Content, Image, Unit};
 use power_cuts::device::{library, Call, Device, End, Reply};
@@ -273,7 +272,7 @@ fn compare(layout: Layout, contract: Contract, image_sectors: u32, units: u32) {
         );
     } else {
         assert!(findings.holds());
-        let counted = (findings.states, findings.cuts_tried);
+        let counted = (findings.states, findings.cuts);
         assert_eq!(count(&places), counted, "{:?}", places.case);
     }
 }

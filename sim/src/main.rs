@@ -1,4 +1,4 @@
-//! The commands of the brute force. See `USAGE`.
+//! The commands of the search for power cuts. See `USAGE`.
 #![forbid(unsafe_code)]
 
 use power_cuts::explore::{cases, head, json, summary, Outcome};

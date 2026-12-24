@@ -28,7 +28,7 @@ fn all_files() -> Vec<(String, String)> {
 
 /// A run that is not among the files, because there is a shorter one.
 const EXAMPLE: &str = "\
-# One power cut breaks the textbook layout when a unit gets only one attempt.
+# One power cut breaks L1 when a unit gets only one attempt.
 layout L1
 contract C2
 n 1
