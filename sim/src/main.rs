@@ -46,7 +46,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Prints the table row by row. True if every case turns out as the proofs say.
+/// Prints the table row by row. True if every case turns out as expected.
 fn explore(options: &[&str]) -> Result<bool, String> {
     let (mut quick, mut file) = (false, None);
     let mut options = options.iter();

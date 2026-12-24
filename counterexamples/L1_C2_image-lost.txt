@@ -1,7 +1,7 @@
 # One power cut hits the second mark, and it still reads as erased. The next
 # boot programs it again. This flash does not allow that, and the mark goes on
 # reading as erased. The swap is complete, but one boot later it looks half
-# done, and the old image is copied over the new one.
+# done, and image X is copied over image Y.
 layout L1
 contract C2
 n 1

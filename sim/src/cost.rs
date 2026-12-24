@@ -129,7 +129,7 @@ pub fn table() -> String {
     let mut text = format!(
         "Erases and program steps for images of {IMAGE_SECTORS} sectors, {UNITS} units in each.\n\n"
     );
-    text += &row("", ["", "data sectors", "", "mark sectors"]);
+    text += &format!("{:31}data sectors{:12}mark sectors\n", "", "");
     text += &row("", ["erases", "programs", "erases", "programs"]);
     for layout in Layout::ALL {
         let (update, after_a_cut) = of_layout(layout);
@@ -148,7 +148,8 @@ pub fn table() -> String {
         "The cut comes at the end of the last copy, before its mark is set. All that is left for \
          the next boot is this copy, and what it needs to get going again. After a cut at another \
          place it also makes the copies that are still missing, for the price that they have in \
-         an update.",
+         an update. This boot of L3 turns the pointer to log 1. One that turns it back to log 0 \
+         needs one program step less.",
     ] {
         text += &format!("\n{}\n", wrap(paragraph, 80).join("\n"));
     }

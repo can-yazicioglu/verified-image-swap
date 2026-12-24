@@ -1,4 +1,5 @@
-//! The counterexample files: which ones there are, and what happens in them in plain words.
+//! The counterexample files: which ones the search writes, and what happens in them in plain words.
+//! `L1_C2_mixture.txt` is not one of them, because it is longer than it has to be.
 use crate::case::{Case, Contract, Layout};
 use crate::device::library;
 use crate::due::Failure;
@@ -25,8 +26,8 @@ const FILES: [(Layout, Contract, Failure, &str); 6] = [
         Failure::ImageLost,
         "One power cut hits the second mark, and it still reads as erased. The next boot \
          programs it again. This flash does not allow that, and the mark goes on reading as \
-         erased. The swap is complete, but one boot later it looks half done, and the old image \
-         is copied over the new one.",
+         erased. The swap is complete, but one boot later it looks half done, and image X is \
+         copied over image Y.",
     ),
     (
         Layout::L1,
@@ -41,8 +42,8 @@ const FILES: [(Layout, Contract, Failure, &str); 6] = [
         Contract::C3,
         Failure::ImageLost,
         "One power cut hits the second mark. The next boot reads it as set and completes the \
-         swap. One boot later it reads as erased. The swap looks half done, and the old image is \
-         copied over the new one.",
+         swap. One boot later it reads as erased. The swap looks half done, and image X is copied \
+         over image Y.",
     ),
     (
         Layout::L2,

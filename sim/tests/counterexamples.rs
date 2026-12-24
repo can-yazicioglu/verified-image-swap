@@ -1,4 +1,4 @@
-//! The files in `counterexamples/`: they come true on the compiled library, they are what the
+//! The files in `counterexamples/`: they come true on the compiled library, all but one are what the
 //! search finds, and a wrong line does not go unnoticed.
 use power_cuts::case::{Case, Contract, Layout};
 use power_cuts::demo;
@@ -12,7 +12,10 @@ use power_cuts::written::WrittenRun;
 use std::fs;
 use std::path::Path;
 
-/// Name and text of every file, in the order of the names.
+/// This run is longer than the search needs. It shows what the loss of an image can do to a device.
+const MIXTURE: &str = "L1_C2_mixture.txt";
+
+/// Name and text of every file, in the order of the names. The page that explains them is no run.
 fn all_files() -> Vec<(String, String)> {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../counterexamples");
     let entries = fs::read_dir(directory).unwrap().map(|entry| entry.unwrap());
@@ -21,6 +24,7 @@ fn all_files() -> Vec<(String, String)> {
             let name = entry.file_name().into_string().unwrap();
             (name, fs::read_to_string(entry.path()).unwrap())
         })
+        .filter(|(name, _)| name != "README.md")
         .collect();
     files.sort();
     files
@@ -47,16 +51,34 @@ power on
 #[test]
 fn every_file_comes_true() {
     let files = all_files();
-    assert_eq!(files.len(), 6);
+    assert_eq!(files.len(), 7);
     for (name, text) in files {
         let run = WrittenRun::parse(&text).unwrap_or_else(|error| panic!("{name}: {error}"));
         let Case {
             layout, contract, ..
         } = run.case;
-        assert_eq!(name, format!("{layout:?}_{contract:?}_{}.txt", run.failure));
+        if name != MIXTURE {
+            assert_eq!(name, format!("{layout:?}_{contract:?}_{}.txt", run.failure));
+        }
         assert!(!run.comment.is_empty(), "{name}");
         replay(&run).unwrap_or_else(|error| panic!("{name}: {error}"));
     }
+}
+
+/// After one cut the new image runs once. At the next boot slot A gets a part of each image.
+#[test]
+fn slot_a_can_hold_a_mixture_of_both_images() {
+    let mut files = all_files().into_iter();
+    let (_, text) = files.find(|(name, _)| name == MIXTURE).unwrap();
+    let run = WrittenRun::parse(&text).unwrap();
+    assert_eq!((run.cuts(), run.failure), (1, Failure::ImageLost));
+    let story = demo::tell(&run, false).unwrap();
+    let slot_a = story.lines().filter(|line| line.contains("A[0] ["));
+    let slot_a: Vec<&str> = slot_a.map(|line| &line[4..45]).collect();
+    let x_x = "A[0] [X X X X X X]    A[1] [X X X X X X] ";
+    let y_y = "A[0] [Y Y Y Y Y Y]    A[1] [Y Y Y Y Y Y] ";
+    let y_x = "A[0] [Y Y Y Y Y Y]    A[1] [X X X X X X] ";
+    assert_eq!(slot_a, [x_x, x_x, y_y, y_y, y_x]);
 }
 
 #[test]
@@ -77,7 +99,7 @@ fn a_file_that_is_read_and_printed_is_the_same() {
     }
 }
 
-/// The files are the shortest runs, and the search finds the same ones every time.
+/// The other files are the shortest runs, and the search finds the same ones every time.
 #[test]
 fn the_search_writes_the_same_files_again() {
     let mut written: Vec<(String, String)> = files::write_all()
@@ -85,7 +107,9 @@ fn the_search_writes_the_same_files_again() {
         .map(|(name, run)| (name, run.to_string()))
         .collect();
     written.sort();
-    assert_eq!(written, all_files());
+    let mut files = all_files();
+    files.retain(|(name, _)| name != MIXTURE);
+    assert_eq!(written, files);
 }
 
 /// All kinds of failure at all sizes, also those that have no file.
@@ -303,10 +327,43 @@ fn a_wrong_line_does_not_come_true() {
     }
 }
 
+/// The largest sectors that the format allows. A boot that copies them is long, but it ends.
+#[test]
+fn a_run_with_large_sectors_comes_true() {
+    let text = "\
+        layout L1\n\
+        contract C2\n\
+        n 3\n\
+        U 65536\n\
+        failure forbidden-step\n\
+        \n\
+        power on\n\
+        boot returns NOTHING_TO_DO\n\
+        ask returns ASKED\n\
+        power on\n\
+        boot returns SWAPPED\n\
+        ask is cut during step 3, program F[0] ZEROS, leaves ONES\n\
+        power on\n\
+        boot returns NOTHING_TO_DO\n\
+        ask starts step 2, program F[0] ZEROS, not allowed\n";
+    assert_eq!(
+        replay(&WrittenRun::parse(text).unwrap()).map(|power_ons| power_ons.len()),
+        Ok(3)
+    );
+}
+
 #[test]
 fn text_that_is_no_run_is_refused_with_the_number_of_the_line() {
     for (old, new, expected) in [
         ("layout L1", "layout L4", "line 2: cannot read `layout L4`"),
+        ("n 1\n", "n 1\nn 1\n", "line 5: cannot read `n 1`"),
+        ("n 1\n", "n +1\n", "line 4: cannot read `n +1`"),
+        ("during step 5", "during step 05", "line 12: cannot read"),
+        (
+            "program M[0] ZEROS, leaves",
+            "program M[+0] ZEROS, leaves",
+            "line 12: cannot read",
+        ),
         (
             "U 3",
             "U 2",
@@ -329,6 +386,7 @@ fn text_that_is_no_run_is_refused_with_the_number_of_the_line() {
             "line 12: cannot read",
         ),
         ("leaves ONES", "leaves NOTHING", "line 12: cannot read"),
+        ("leaves ONES", "leaves 4", "line 12: cannot read"),
         ("leaves ONES", "leaves ONES ONES", "should list 1 contents"),
         ("boot returns", "boots return", "line 9: cannot read"),
         ("is cut during", "is cut while", "line 12: cannot read"),

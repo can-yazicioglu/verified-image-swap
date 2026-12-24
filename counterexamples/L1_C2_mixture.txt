@@ -1,0 +1,24 @@
+# One power cut hits the fifth of six marks, and it still reads as erased. The
+# next boot programs it again, which this flash does not allow, and completes
+# the swap. The new image runs. One boot later the swap looks unfinished, and
+# the last two copies are made again. Slot A then holds one sector of each
+# image, and the boot reports success.
+layout L1
+contract C2
+n 2
+U 6
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask returns ASKED
+power on
+  boot is cut during step 40, program M[4] ZEROS, leaves ONES
+power on
+  boot goes on after step 8, program M[4] ZEROS, not allowed, leaves ONES
+  boot returns SWAPPED
+power on
+  boot goes on after step 8, program M[4] ZEROS, not allowed, leaves ONES
+  boot goes on after step 16, program M[5] ZEROS, not allowed, leaves ZEROS
+  boot returns SWAPPED
+  lost A[1]

@@ -7,6 +7,7 @@
 //! program step the unit reads what was written and is started. A cut during a step leaves any
 //! content, in all units that the step was working on, and they count as started. Nothing else
 //! changes.
+use crate::case::Case;
 use crate::content::{Content, Unit};
 use crate::places::{Places, Sector};
 use image_swap::Flash;
@@ -98,8 +99,12 @@ pub enum Stop {
     Endless,
 }
 
-/// More events than this in one call mean that it does not end.
-const MOST_EVENTS: usize = 1 << 20;
+/// More events than this in one call mean that it does not end. A swap reads and programs each unit of
+/// three sectors for each sector of the image, and the marks take a few events for each copy.
+fn most_events(case: &Case) -> usize {
+    let (steps, units) = (case.steps() as usize, case.units as usize);
+    4 * (steps + 8) * (2 * units + 8)
+}
 
 /// The flash during one call of the library.
 pub struct SimFlash<'a> {
@@ -170,7 +175,7 @@ impl<'a> SimFlash<'a> {
             self.ignored_stop = true;
             return Err(why);
         }
-        if self.events.len() >= MOST_EVENTS {
+        if self.events.len() >= most_events(&self.places.case) {
             return self.stop(Stop::Endless);
         }
         match self.places.at_number(sector) {
@@ -265,6 +270,11 @@ impl Flash<4> for SimFlash<'_> {
         if cut == Some(Cut::Before) {
             return self.stop(Stop::PowerCut);
         }
+        if let Some(Cut::During(torn)) = &cut {
+            assert_eq!(torn.len(), 1, "one content for the unit");
+            self.memory[at] = self.torn(torn[0]);
+            return self.stop(Stop::PowerCut);
+        }
         let allowed = self.places.case.contract.allows(self.memory[at], written);
         let mut left = written;
         if !allowed {
@@ -272,11 +282,6 @@ impl Flash<4> for SimFlash<'_> {
                 Some(anything) => left = anything,
                 None => return self.stop(Stop::Forbidden),
             }
-        }
-        if let Some(Cut::During(torn)) = &cut {
-            assert_eq!(torn.len(), 1, "one content for the unit");
-            self.memory[at] = self.torn(torn[0]);
-            return self.stop(Stop::PowerCut);
         }
         self.memory[at] = match allowed {
             true => Unit::programmed(written),

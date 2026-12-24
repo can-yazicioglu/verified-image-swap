@@ -1,6 +1,6 @@
 # One power cut hits the second mark. The next boot reads it as set and
 # completes the swap. One boot later it reads as erased. The swap looks half
-# done, and the old image is copied over the new one.
+# done, and image X is copied over image Y.
 layout L1
 contract C3
 n 1
