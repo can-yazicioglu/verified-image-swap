@@ -18,7 +18,9 @@ from . import wrong_layouts as wrong
 from .calls import with_every_choice
 from .flash import (
     CONTRACTS,
+    ERASED,
     GARBAGE,
+    NOTHING,
     ONES,
     SHAKY,
     ZEROS,
@@ -27,6 +29,7 @@ from .flash import (
     PowerCuts,
     Sector,
     Unit,
+    filled,
     image_sector,
     write_unit,
 )
@@ -48,25 +51,35 @@ from .graph import (
 from .layouts import LAYOUTS, SIZES, FlagAndMarks, RotatingRecords, Swap, TwoLogs
 from .replay import Images, Mismatch, ScriptedFlash, replay
 from .runs import write_run
-from .search import Case, Run, count_states, examine, explore, refuse_overlap, shortest_run
+from .search import (
+    Case,
+    Run,
+    count_states,
+    examine,
+    explore,
+    fewest_cuts,
+    refuse_overlap,
+    shortest_run,
+)
 from .sectors import put
 
 C1, C2, C3 = CONTRACTS.values()
 
 # The cuts and the power-ons until forbidden-step, wrong-order and image-lost.
 Fails = tuple["tuple[int, int] | None", ...]
-L1_FAILS: Fails = ((1, 2), (1, 3), (1, 4))
+L1_C2_FAILS: Fails = ((1, 3), (1, 4), (1, 4))
+L1_C3_FAILS: Fails = ((1, 3), (1, 3), (1, 4))
 L2_FAILS: Fails = (None, (1, 3), (1, 3))
 L3_FAILS: Fails = (None, (1, 3), (1, 4))
 # For each layout and U with n = 1: the number of states under C1, C2 and C3, or
 # how the case fails.
 RESULTS: dict[tuple[str, int], tuple[int | Fails, ...]] = {
-    ("L1", 3): (2_028, L1_FAILS, L1_FAILS),
-    ("L2", 1): (522, 522, L2_FAILS),
-    ("L2", 2): (8_592, 8_592, L2_FAILS),
-    ("L3", 4): (103_853, 103_853, L3_FAILS),
-    ("L3", 2): (17_501, 17_501, L3_FAILS),
-    ("L3", 3): (47_255, 47_255, L3_FAILS),
+    ("L1", 3): (2_140, L1_C2_FAILS, L1_C3_FAILS),
+    ("L2", 1): (732, 522, L2_FAILS),
+    ("L2", 2): (9_384, 8_592, L2_FAILS),
+    ("L3", 4): (106_175, 103_853, L3_FAILS),
+    ("L3", 2): (18_549, 17_501, L3_FAILS),
+    ("L3", 3): (48_569, 47_255, L3_FAILS),
 }
 
 EXAMPLE = """
@@ -110,22 +123,17 @@ power on
 """
 
 
-def sector(*units: tuple[Content, bool]) -> tuple[Unit, ...]:
-    return tuple(Unit(content, started) for content, started in units)
-
-
 class FlashTest(unittest.TestCase):
-    half_written = sector(("X[0][0]", True), (ONES, False), (ONES, False))
+    half_written = (Unit("X[0][0]"), ERASED, ERASED)
 
     def test_a_cut_step_on_data(self) -> None:
         cuts = PowerCuts(C2, FlagAndMarks(1, 3).marks())
-        all_ones, all_garbage = sector(*[(ONES, True)] * 3), sector(*[(GARBAGE, True)] * 3)
-        kept = sector(("X[0][0]", True), (ONES, True), (ONES, True))
-        self.assertEqual(cuts.during_erase("T", self.half_written), [all_ones, all_garbage, kept])
+        kept = Unit("X[0][0]"), Unit(ONES), Unit(ONES)
+        torn = cuts.during_erase("T", self.half_written)
+        self.assertEqual(torn, [filled(ONES, 3), filled(GARBAGE, 3), kept])
         torn = cuts.during_program("T", self.half_written, 1, "X[0][1]")
-        self.assertEqual([units[1].content for units in torn], [ONES, GARBAGE, "X[0][1]"])
+        self.assertEqual([units[1] for units in torn], [*map(Unit, (ONES, GARBAGE, "X[0][1]"))])
         for units in torn:
-            self.assertTrue(units[1].started)
             self.assertEqual(units[::2], self.half_written[::2])
 
     def test_a_cut_step_on_marks(self) -> None:
@@ -145,10 +153,11 @@ class FlashTest(unittest.TestCase):
                 cuts = PowerCuts(C1, swap.marks())
                 torn = cuts.during_erase(name, ())
                 self.assertEqual(len(set(torn)), contents)
-                self.assertTrue(all(unit.started for units in torn for unit in units))
-                fresh = sector(*[(ONES, False)] * swap.units)
-                torn = cuts.during_program(name, fresh, unit, value)
-                self.assertEqual({units[unit] for units in torn}, {(c, True) for c in left})
+                self.assertEqual({unit.takes for units in torn for unit in units}, {NOTHING})
+                torn = cuts.during_program(name, (ERASED,) * swap.units, unit, value)
+                self.assertEqual({units[unit].content for units in torn}, left)
+                takes_zeros = [units[unit] for units in torn if units[unit].takes != NOTHING]
+                self.assertEqual(takes_zeros, [Unit(ONES, ZEROS)])
 
     def test_only_c3_makes_units_shaky(self) -> None:
         for contract in (C1, C2, C3):
@@ -159,13 +168,16 @@ class FlashTest(unittest.TestCase):
             self.assertEqual(set(shaky), {contract is C3})
 
     def test_when_a_program_step_may_start(self) -> None:
+        for value in (ZEROS, 5):
+            self.assertTrue(ERASED.allows(value))
+            self.assertFalse(Unit(ONES).allows(value))
+            self.assertEqual(Unit(ONES, ZEROS).allows(value), value == ZEROS)
         for contract in (C1, C2, C3):
-            for value in (ZEROS, 5):
-                self.assertTrue(contract.allows(Unit(ONES, False), value))
-                self.assertFalse(contract.allows(Unit(GARBAGE, True), value))
-                self.assertFalse(contract.allows(Unit(ZEROS, True), value))
-            self.assertFalse(contract.allows(Unit(ONES, True), 5))
-            self.assertEqual(contract.allows(Unit(ONES, True), ZEROS), contract is C1)
+            for content in (ONES, GARBAGE, ZEROS, 5):
+                for allowed in (True, False):
+                    again = contract is C1 and allowed and content == ONES
+                    takes = contract.takes_after(allowed, content)
+                    self.assertEqual(takes, ZEROS if again else NOTHING)
             with self.assertRaises(Mismatch):  # a replay must not do such a step silently
                 ScriptedFlash(FlagAndMarks(1, 3), contract).program("M", 0, ZEROS)
 
@@ -196,7 +208,7 @@ class SearchTest(unittest.TestCase):
                     self.assertEqual((swap.boot(flash), images.order()), ("SWAPPED", order))
                     images.replace_b()
                     self.assertEqual(images.order(), order)
-                    self.assertEqual(flash.sectors["T"], [Unit(GARBAGE, True)] * swap.units)
+                    self.assertEqual(flash.sectors["T"], [Unit(GARBAGE)] * swap.units)
 
     def test_every_series_of_choices(self) -> None:
         series = with_every_choice(lambda choose: [choose("ab"), *map(choose, ["cd", "efg"])])
@@ -225,8 +237,8 @@ class SearchTest(unittest.TestCase):
         """Only the units of T that hold the image of slot B become garbage. When one of
         the images is not complete, there is no new one."""
         cell = Cell(FlagAndMarks(1, 5), C3)
-        units = ("X[0][0]", True), ("Y[0][1]", True), (ONES, False), (SHAKY, True), (ZEROS, True)
-        scratch, marks = sector(*units), cell.start()[0][3:]
+        scratch = Unit("X[0][0]"), Unit("Y[0][1]"), ERASED, Unit(SHAKY), Unit(ZEROS)
+        marks = cell.start()[0][3:]
         for order, unit in (("XY", 1), ("YX", 0)):
             state = (*cell.complete[order], cell.table.number(scratch), *marks)
             after = put(state, 2, cell.table.number(write_unit(scratch, unit, GARBAGE)))
@@ -255,13 +267,13 @@ class SearchTest(unittest.TestCase):
             without = power_on_states()
         added = set()
         contents: list[Content] = [ONES, GARBAGE, 0, 2, 3]
-        following = [sector((ONES, False)), *(sector((content, True)) for content in contents)]
+        following = [(ERASED,), *((Unit(content),) for content in contents)]
         for newest, order, record in product(range(3), EXCHANGED, following):
             if (newest, order) != (0, "XY"):
                 slots = [image_sector(image, 0, 1) for image in order]
-                records = [sector((0, True)), record, sector((3, True))]
+                records = [(Unit(0),), record, (Unit(3),)]
                 records = records[-newest:] + records[:-newest]
-                added.add((*slots, sector((GARBAGE, True)), *records))
+                added.add((*slots, (Unit(GARBAGE),), *records))
         self.assertEqual((len(without), len(added)), (492, 5 * 6))
         self.assertEqual(power_on_states() - without, added)
 
@@ -274,15 +286,6 @@ class SearchTest(unittest.TestCase):
             with self.subTest(layout=layout.__name__):
                 failure, cuts, _ = explore(Cell(layout(1, 3), C1), EVERY_KIND)
                 self.assertEqual((failure and failure.kind, cuts), (UNTRUE, 0))
-
-    def test_no_layout_may_program_ones(self) -> None:
-        class ProgramsOnes(FlagAndMarks):
-            def request(self, flash: Flash) -> None:
-                flash.erase("F")
-                flash.program("F", 0, ONES)
-
-        with self.assertRaisesRegex(RuntimeError, "a layout programs ONES"):
-            explore(Cell(ProgramsOnes(1, 3), C1), EVERY_KIND)
 
     def test_groups_do_not_change_the_count(self) -> None:
         for swap in (FlagAndMarks(1, 3), RotatingRecords(1, 2), TwoLogs(1, 2)):
@@ -317,6 +320,7 @@ class SearchTest(unittest.TestCase):
         cases: list[tuple[Swap, str, int]] = [
             (wrong.NoFlag(1, 3), LOST, 1),
             (wrong.FlagAlwaysErased(1, 3), LOST, 2),
+            (wrong.FlagErasedOnlyWhenSet(1, 3), FORBIDDEN, 1),
             (wrong.TwoRecordsWithPrevious(1, 1), LOST, 1),
             (wrong.TwoRecordsWithoutNext(1, 1), LOST, 1),
             (wrong.SameLogAgain(1, 2), FORBIDDEN, 1),
@@ -324,12 +328,11 @@ class SearchTest(unittest.TestCase):
         for swap, kind, fewest in cases:
             with self.subTest(layout=type(swap).__name__):
                 contract = C1 if swap.name == "L1" else C2
-                failure, cuts, _ = explore(Cell(swap, contract), EVERY_KIND)
-                self.assertEqual((failure and failure.kind, cuts), (kind, fewest))
+                self.assertEqual(fewest_cuts(swap, contract, kind), fewest)
                 run = shortest_run(swap, contract, kind)
                 assert run
                 self.assertTrue(replay(write_run(run), [], swap).startswith(kind))
-        # Under C1 a mark that still reads ONES may be written again.
+        # Under C1 a mark that was cut and still reads ONES may be written again.
         self.assertIsNone(explore(Cell(wrong.SameLogAgain(1, 2), C1), EVERY_KIND)[0])
 
     def test_the_last_mark_does_not_save_l1(self) -> None:

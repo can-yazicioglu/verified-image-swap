@@ -124,11 +124,11 @@ class FlagAndMarks(Swap):
         return None
 
     def request(self, flash: Flash) -> None:
-        # The marks can be anything while the flag is not set. A cut erase of F
-        # could make the flag look set, so F is erased only when it is set.
-        if flash.read("F", 0) != ONES:
-            flash.erase("F")
-        flash.erase("M")
+        # If F is set, all marks are. If it is not, they can be anything, and F may
+        # hold what a cut erase has left, so F is erased too, but after them.
+        is_set = flash.read("F", 0) != ONES
+        for sector in ("F", "M") if is_set else ("M", "F"):
+            flash.erase(sector)
         flash.program("F", 0, ZEROS)
 
     def advance(self, flash: Flash, ram: Any, k: int) -> Any:

@@ -3,7 +3,7 @@
 //! Nothing of the story is prepared. The run is replayed on the compiled library, and the text says
 //! what the library reads and does.
 use crate::case::{Contract, Layout};
-use crate::content::{Content, Image, Unit};
+use crate::content::{Content, Image, Takes, Unit};
 use crate::device::{Call, End, Reply};
 use crate::due::{Failure, Order};
 use crate::flash::{Cut, Event, Op};
@@ -16,7 +16,7 @@ use std::ops::Range;
 const WIDTH: usize = 80;
 /// What a call does stands to the right of its name.
 const INDENT: usize = 11;
-/// What the story calls each image that the application writes later on.
+/// What the story calls the images that the application writes later on, in turn.
 const LATER_IMAGES: [char; 4] = ['Z', 'V', 'W', 'U'];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,7 +37,12 @@ pub fn tell(run: &WrittenRun, colours: bool) -> Result<String, String> {
         colours,
         text: String::new(),
     };
+    let last = power_ons.last().and_then(|calls| calls.last());
+    let last = last.expect("a run has at least one call");
     story.opening(run);
+    // These units show in the pictures.
+    let shown = power_ons.iter().flat_map(|calls| &calls[0].before);
+    story.signs(shown.chain(&last.after));
     let mut title = "POWER-ON 1".to_string();
     for (next, (calls, lines)) in (2..).zip(power_ons.iter().zip(&run.power_ons)) {
         story.power_on(&title, calls, lines);
@@ -46,8 +51,7 @@ pub fn tell(run: &WrittenRun, colours: bool) -> Result<String, String> {
             _ => format!("POWER-ON {next}, after a normal restart"),
         };
     }
-    let last = power_ons.last().and_then(|calls| calls.last());
-    story.ending(run, last.expect("a run has at least one call"));
+    story.ending(run, last);
     Ok(story.text)
 }
 
@@ -90,7 +94,8 @@ impl Story<'_> {
         self.paragraph(&format!(
             "A device has two firmware images, X, the old one, in slot A and Y, the new one, in \
              slot B. Here an image has {size}. An update exchanges the images, sector by sector, \
-             with the help of a scratch sector T. Each sector takes three copies:"
+             with the help of a scratch sector T. The application asks for it with a request, and the \
+             next boot carries it out. Each sector takes three copies:"
         ));
         self.blank();
         self.line(
@@ -133,8 +138,8 @@ impl Story<'_> {
         self.paragraph(match run.case.contract {
             Contract::C1 => {
                 "A unit is the smallest piece of flash that can be programmed. This flash allows \
-                 one program step on it after each erase, and one exception. A unit that a cut has \
-                 hit can be set again if it still reads as erased."
+                 one program step on it after each erase, and one exception. If the power was cut \
+                 during this step, the unit can be set again as long as it still reads as erased."
             }
             Contract::C2 if run.failure == Failure::ForbiddenStep => {
                 "A unit is the smallest piece of flash that can be programmed. This flash allows \
@@ -154,23 +159,22 @@ impl Story<'_> {
                  differently every time, until the next erase."
             }
         });
+    }
+
+    /// What the signs in the pictures mean. The last two only stand here if a picture has them.
+    fn signs<'a>(&mut self, mut units: impl Iterator<Item = &'a Unit> + Clone) {
         self.paragraph("Each sign in the brackets below stands for one unit:");
         self.blank();
-        self.line(
-            Style::Plain,
-            "    X Y  image data      .  erased      #  set      ?  garbage",
-        );
-        self.line(
-            Style::Plain,
-            match run.case.contract.reads_are_steady() {
-                true => {
-                    "    !    reads as erased, but a program step was started. No read shows that."
-                }
-                false => {
-                    "    ~    was cut and can read differently every time. No read shows that."
-                }
-            },
-        );
+        let mut signs = vec!["    X Y  image data      .  erased      #  set      ?  garbage"];
+        if units.clone().any(|&unit| only_looks_erased(unit)) {
+            signs.push("    !    reads as erased, but was programmed or cut. No read shows that.");
+        }
+        if units.any(|unit| unit.shaky) {
+            signs.push("    ~    was cut and can read differently every time. No read shows that.");
+        }
+        for sign in signs {
+            self.line(Style::Plain, sign);
+        }
     }
 
     /// The flash when the power comes on, and what the library makes of it.
@@ -203,9 +207,15 @@ impl Story<'_> {
         });
         let image = order.expect("no image is lost before").in_slot_b();
         let old = self.letter(image);
-        let new = LATER_IMAGES[self.new_images % LATER_IMAGES.len()];
+        // The next letter that no image has.
+        let new = loop {
+            let letter = LATER_IMAGES[self.new_images % LATER_IMAGES.len()];
+            self.new_images += 1;
+            if !self.letters.contains(&letter) {
+                break letter;
+            }
+        };
         self.letters[image as usize] = new;
-        self.new_images += 1;
         self.blank();
         let begin = self.text.len();
         self.deed(
@@ -523,7 +533,7 @@ impl Story<'_> {
     fn symbol(&self, sector: Sector, unit: u32, held: Unit) -> String {
         match held.content {
             _ if held.shaky => "~".to_string(),
-            Content::ONES if held.started && !sector.is_data() => "!".to_string(),
+            _ if only_looks_erased(held) => "!".to_string(),
             Content::ONES => ".".to_string(),
             Content::GARBAGE => "?".to_string(),
             content => match content.in_image() {
@@ -584,6 +594,11 @@ impl Story<'_> {
     fn blank(&mut self) {
         self.text.push('\n');
     }
+}
+
+/// Whether a unit reads as erased, but a step has hit it since the last erase, or a cut the erase itself.
+fn only_looks_erased(held: Unit) -> bool {
+    held.content == Content::ONES && held.takes != Takes::Anything && !held.shaky
 }
 
 /// Whether an event belongs to the copy that goes to this sector.

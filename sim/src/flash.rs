@@ -3,12 +3,13 @@
 //! It is all that the library can see and touch. It keeps what no read can tell, it cuts the power
 //! when it is told to, and it checks every access against the contract and the map of the flash.
 //!
-//! After a complete erase every unit of the sector reads ONES and is not started. After a complete
-//! program step the unit reads what was written and is started. A cut during a step leaves any
-//! content, in all units that the step was working on, and they count as started. Nothing else
-//! changes.
+//! After a complete erase every unit of the sector reads ONES and takes anything. After a complete
+//! program step the unit reads what was written and takes nothing more. A cut during a step leaves any
+//! content in all units that the step was working on, and what they still take is for the contract to
+//! say. A step that is not allowed leaves any content in its unit, cut or not, and the unit takes
+//! nothing more. Nothing else changes.
 use crate::case::Case;
-use crate::content::{Content, Unit};
+use crate::content::{Content, Takes, Unit};
 use crate::places::{Places, Sector};
 use image_swap::Flash;
 
@@ -191,10 +192,10 @@ impl<'a> SimFlash<'a> {
     }
 
     /// A unit after a cut, or after a step that was not allowed.
-    fn torn(&self, content: Content) -> Unit {
+    fn torn(&self, content: Content, takes: Takes) -> Unit {
         Unit {
             content,
-            started: true,
+            takes,
             shaky: !self.places.case.contract.reads_are_steady(),
         }
     }
@@ -242,7 +243,7 @@ impl Flash<4> for SimFlash<'_> {
         if let Some(Cut::During(left)) = &cut {
             assert_eq!(left.len(), units.len(), "one content for each unit");
             for (at, &content) in units.zip(left) {
-                self.memory[at] = self.torn(content);
+                self.memory[at] = self.torn(content, Takes::Nothing);
             }
             return self.stop(Stop::PowerCut);
         }
@@ -265,22 +266,22 @@ impl Flash<4> for SimFlash<'_> {
         let at = first + unit as usize;
         let written = Content(*data);
         let sector = self.places.sectors[index];
-        assert!(
-            sector.is_data() || written != Content::ONES,
-            "a mark is programmed with ONES, and `Contract::allows` counts on this not to happen"
-        );
         let op = Op::Program(sector, unit, written);
         self.steps += 1;
+        let allowed = self.memory[at].allows(written);
         let cut = self.fate.power(self.steps, op);
         if cut == Some(Cut::Before) {
             return self.stop(Stop::PowerCut);
         }
         if let Some(Cut::During(torn)) = &cut {
             assert_eq!(torn.len(), 1, "one content for the unit");
-            self.memory[at] = self.torn(torn[0]);
+            let takes = match allowed {
+                true => self.places.case.contract.takes_after_a_cut(torn[0]),
+                false => Takes::Nothing,
+            };
+            self.memory[at] = self.torn(torn[0], takes);
             return self.stop(Stop::PowerCut);
         }
-        let allowed = self.places.case.contract.allows(self.memory[at], written);
         let mut left = written;
         if !allowed {
             match self.fate.forbidden(self.steps, op, self.memory[at].content) {
@@ -290,7 +291,7 @@ impl Flash<4> for SimFlash<'_> {
         }
         self.memory[at] = match allowed {
             true => Unit::programmed(written),
-            false => self.torn(left),
+            false => self.torn(left, Takes::Nothing),
         };
         self.events.push(Event::Step { op, allowed, left });
         match cut {

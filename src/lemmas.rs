@@ -99,7 +99,11 @@ pub proof fn layout_fits<const W: usize>(layout: Layout, m: Memory<W>, slots: Sl
 
     let marks = layout.mark_sectors();
     assert forall|i: int| 0 <= i < marks.len() implies used[2 * len + 1 + i] == #[trigger] marks[i]
-        && !slots.owns(marks[i]) by {}
+        && !slots.owns(marks[i]) by {
+        let at = 2 * len + 1 + i;
+        assert(used[at] == marks[i]);
+        assert(forall|j: int| 0 <= j <= 2 * len ==> #[trigger] used[j] != used[at]);
+    }
     match layout {
         Layout::FlagAndMarks { marks: sector, flag } => {
             assert(marks[0] == sector && marks[1] == flag);

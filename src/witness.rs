@@ -6,6 +6,7 @@
 //!   none of them asks for more than it seems to, or promises less. The same goes for what one boot and
 //!   one request promise on their own.
 //! - A power cut can do its worst: whatever content one names, a cut can leave it behind.
+//! - Each erase is counted, also one that is cut.
 //! - No contract allows another second attempt than the one that C1 names.
 extern crate alloc;
 
@@ -107,17 +108,18 @@ impl<const W: usize> Ram<W> {
     fn sector_of_something(units: u32, byte: u8) -> (sector: Vec<Unit<W>>)
         ensures
             sector@.len() == units,
-            forall|u: int| 0 <= u < units ==> (#[trigger] sector@[u]).past is Cut,
+            forall|u: int| 0 <= u < units ==> (#[trigger] sector@[u]).past is CutInErase,
     {
         let mut sector: Vec<Unit<W>> = Vec::new();
         while sector.len() < units as usize
             invariant
                 sector@.len() <= units,
-                forall|u: int| 0 <= u < sector@.len() ==> (#[trigger] sector@[u]).past is Cut,
+                forall|u: int|
+                    0 <= u < sector@.len() ==> (#[trigger] sector@[u]).past is CutInErase,
             decreases units - sector@.len(),
         {
             let data = Self::something(byte, sector.len());
-            sector.push(Unit { data, past: Past::Cut });
+            sector.push(Unit { data, past: Past::CutInErase });
         }
         sector
     }
@@ -273,7 +275,7 @@ impl<const W: usize> Flash<W> for Ram<W> {
         let cut = self.is_cut();
         let (data, past) = match cut {
             Some(Damage::NotStarted) => return Err(Damage::NotStarted),
-            Some(Damage::Torn(byte)) => (Self::something(byte, unit as usize), Past::Cut),
+            Some(Damage::Torn(byte)) => (Self::something(byte, unit as usize), Past::CutInProgram),
             _ => (*data, Past::Programmed),
         };
         let sector_now = Self::with_unit(
@@ -386,7 +388,7 @@ pub open spec fn follows(day: Day<4>, next: Day<4>) -> bool {
 }
 
 /// A life with this flash in which the application writes to slot B each day and may ask twice. A day
-/// is missing only if its boot was cut, and on each of the others the application asks if it wishes
+/// is missing only if a cut has hit it, and on each of the others the application asks if it wishes
 /// to. Without a cut each wish becomes a request that gets through.
 pub fn a_life(
     layout: Layout,
@@ -600,6 +602,7 @@ fn any_life_of_any_device<const W: usize, D: Device<W>>(
             },
         days@.last().number >= wishes@.len(),
         days@.last().flash == final(device)@,
+        days@.last().cuts_left == final(device).run().cuts_left,
         forall|s: int|
             0 <= s < old(device)@.len() && !layout.used(slots).contains(s)
                 ==> #[trigger] final(device)@[s] == old(device)@[s],
@@ -823,15 +826,26 @@ proof fn image_shows(before: Memory<4>, after: Memory<4>, slot: u32)
     }
 }
 
-/// The only second attempt that a contract allows: C1 lets a unit be set to zeros that a cut has hit and
-/// that still reads as erased.
+/// The flash counts every erase, also one that is cut. Otherwise a bound on this number says nothing.
+fn every_erase_counts<const W: usize, F: Flash<W>>(flash: &mut F, sector: u32)
+    requires
+        old(flash).run().on,
+        sector < old(flash)@.len(),
+    ensures
+        final(flash).run().erases == old(flash).run().erases + 1,
+{
+    let _ = flash.erase(sector);
+}
+
+/// The only second attempt that a contract allows: C1 lets a unit be set to zeros if a program step on it
+/// was cut and it still reads as erased.
 proof fn second_attempts<const W: usize>(contract: Contract, unit: Unit<W>, data: [u8; W])
     requires
         contract.allows(unit, data),
         !(unit.past is Erased),
     ensures
         contract is ZeroRetry,
-        unit.past is Cut,
+        unit.past is CutInProgram,
         is_ones(unit.data),
         is_zeros(data),
 {
@@ -850,7 +864,7 @@ proof fn cut_erase_leaves_anything<const W: usize>(
         cut_in_erase(before, s, after),
         content(after[s]) == left,
 {
-    let sector = Seq::new(left.len(), |u: int| Unit { data: left[u], past: Past::Cut });
+    let sector = Seq::new(left.len(), |u: int| Unit { data: left[u], past: Past::CutInErase });
     let after = before.update(s, sector);
     assert(content(after[s]) =~= left);
     after
@@ -874,7 +888,7 @@ proof fn cut_program_step_leaves_anything<const W: usize>(
         forall|data: [u8; W]| #[trigger]
             Contract::ZeroRetry.allows(after[s][u], data) <==> is_ones(left) && is_zeros(data),
 {
-    before.update(s, before[s].update(u, Unit { data: left, past: Past::Cut }))
+    before.update(s, before[s].update(u, Unit { data: left, past: Past::CutInProgram }))
 }
 
 /// Images that have changed places are not where they were, unless they are the same.

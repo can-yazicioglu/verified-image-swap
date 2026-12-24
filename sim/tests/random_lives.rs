@@ -28,7 +28,8 @@ struct Unit<const W: usize> {
 enum Past {
     Erased,
     Programmed,
-    Cut,
+    CutInProgram,
+    CutInErase,
 }
 
 /// A flash that forgets nothing, and stops when a rule is broken.
@@ -38,7 +39,8 @@ struct Device<const W: usize> {
     /// So many steps get through before the next cut.
     steps_left: u32,
     on: bool,
-    /// Whether zeros may be programmed over a unit that was cut and still reads as erased (C1).
+    /// Whether zeros may go over a unit in which a program step was cut and that still reads as erased
+    /// (C1).
     zero_again: bool,
     /// Whether a cut in a program step can damage the whole sector. This is less than C2 promises.
     wide_damage: bool,
@@ -81,7 +83,7 @@ impl<const W: usize> Device<W> {
     }
 
     /// What a cut leaves in a unit: often something that looks right or untouched.
-    fn torn(&mut self, old: [u8; W], new: [u8; W]) -> Unit<W> {
+    fn torn(&mut self, past: Past, old: [u8; W], new: [u8; W]) -> Unit<W> {
         let data = match self.random.below(5) {
             0 => old,
             1 => new,
@@ -89,7 +91,6 @@ impl<const W: usize> Device<W> {
             3 => [0; W],
             _ => self.any_bytes(),
         };
-        let past = Past::Cut;
         Unit { data, past }
     }
 }
@@ -119,13 +120,13 @@ impl<const W: usize> Flash<W> for Device<W> {
     fn erase(&mut self, sector: u32) -> Result<(), PowerCut> {
         let cut = self.cut();
         let all_at_once = self.random.below(3) == 0;
-        let looks = self.torn([0xff; W], [0; W]);
+        let looks = self.torn(Past::CutInErase, [0xff; W], [0; W]);
         for unit in 0..self.memory[0].len() {
             let old = self.memory[sector as usize][unit].data;
             self.memory[sector as usize][unit] = match cut {
                 Some((false, _)) => break,
                 Some((_, false)) if all_at_once => looks,
-                Some((_, false)) => self.torn(old, [0xff; W]),
+                Some((_, false)) => self.torn(Past::CutInErase, old, [0xff; W]),
                 _ => Unit {
                     data: [0xff; W],
                     past: Past::Erased,
@@ -139,19 +140,19 @@ impl<const W: usize> Flash<W> for Device<W> {
         let Unit { data: old, past } = self.memory[sector as usize][unit as usize];
         let again = self.zero_again && old == [0xff; W] && *data == [0; W];
         assert!(
-            past == Past::Erased || past == Past::Cut && again,
+            past == Past::Erased || past == Past::CutInProgram && again,
             "a step that the contract does not allow"
         );
         let cut = self.cut();
         if self.wide_damage && matches!(cut, Some((true, false))) && self.random.below(2) == 0 {
             for other in 0..self.memory[0].len() {
                 let old = self.memory[sector as usize][other].data;
-                self.memory[sector as usize][other] = self.torn(old, *data);
+                self.memory[sector as usize][other] = self.torn(Past::CutInProgram, old, *data);
             }
         }
         let left = match cut {
             Some((false, _)) => return Err(PowerCut),
-            Some((_, false)) => self.torn(old, *data),
+            Some((_, false)) => self.torn(Past::CutInProgram, old, *data),
             _ => Unit {
                 data: *data,
                 past: Past::Programmed,

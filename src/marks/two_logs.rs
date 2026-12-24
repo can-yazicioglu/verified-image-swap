@@ -13,7 +13,8 @@ verus! {
 /// and written it can read as anything, but both logs are complete then and either answer is right.
 ///
 /// Every program step goes to a unit that this very run has erased, so C2 is enough. The price is
-/// two erases for each run that has work to do, however many steps it makes.
+/// two erases for each run that has work to do, however many steps it makes, if a log has room for
+/// all of them.
 pub struct TwoLogs {
     pub logs: [u32; 2],
     /// Reads zeros: log 1 counts. Reads anything else: log 0 counts.

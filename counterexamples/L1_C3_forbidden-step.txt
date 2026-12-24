@@ -1,6 +1,6 @@
-# One power cut hits the program step that sets the flag. From then on the flag
-# can read differently every time. A request finds it set, and a moment later it
-# reads as erased. So the library programs it without an erase.
+# One power cut hits the first mark. At the next power-on it reads as erased. So
+# the boot makes the first copy again and programs this mark again. This flash
+# allows only one attempt.
 layout L1
 contract C3
 n 1
@@ -9,10 +9,9 @@ failure forbidden-step
 
 power on
   boot returns NOTHING_TO_DO
-  ask is cut during step 2, program F[0] ZEROS, leaves GARBAGE
+  ask returns ASKED
 power on
-  read 1 of boot, F[0], shows GARBAGE
-  boot returns SWAPPED
-  read 1 of ask, F[0], shows GARBAGE
-  read 5 of ask, F[0], shows ONES
-  ask starts step 2, program F[0] ZEROS, not allowed
+  boot is cut during step 5, program M[0] ZEROS, leaves ZEROS
+power on
+  read 2 of boot, M[0], shows ONES
+  boot starts step 5, program M[0] ZEROS, not allowed

@@ -34,6 +34,7 @@ pub trait Flash<const W: usize>: Sized {
             forall|s: int| 0 <= s < self@.len() ==> (#[trigger] self@[s]).len() == n,
     ;
 
+    /// The promise of steady reads: each read gives what the flash holds, also in a unit that was cut.
     fn read(&mut self, sector: u32, unit: u32) -> (r: Result<[u8; W], Self::Error>)
         requires
             old(self).run().on,
@@ -46,6 +47,7 @@ pub trait Flash<const W: usize>: Sized {
             r matches Ok(data) ==> data == old(self)@[sector as int][unit as int].data,
     ;
 
+    /// The promise of no other damage: a cut can leave anything in this sector, but it changes no other.
     fn erase(&mut self, sector: u32) -> (r: Result<(), Self::Error>)
         requires
             old(self).run().on,
@@ -61,6 +63,8 @@ pub trait Flash<const W: usize>: Sized {
             },
     ;
 
+    /// The same promise for a program step: a cut changes no other unit. The contract says when a step on
+    /// this unit may begin.
     fn program(&mut self, sector: u32, unit: u32, data: &[u8; W]) -> (r: Result<(), Self::Error>)
         requires
             old(self).run().on,

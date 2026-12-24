@@ -262,14 +262,15 @@ fn garbage_in_all_records_is_not_a_number_of_steps() {
 }
 
 /// Under C2 a chip may refuse a second attempt with an error. Then one cut is enough to stop L1 for
-/// good. After a cut in one of the six marks no boot gets to its end any more. After a cut in the flag
-/// the device still starts, but no request gets through. L2 and L3 do not need such an attempt.
+/// good. After a cut in one of the six marks no boot gets to its end any more. A cut in a request stops
+/// nothing, because the next request erases the flag before it sets it. L2 and L3 do not need such an
+/// attempt.
 #[test]
 fn l1_gets_stuck_if_the_chip_refuses_a_second_attempt() {
     let slots = slots(0, 2, 4, 2);
     let start = Sparse::with_images(8, 6, slots);
     let l1 = Swap::with_flag_and_marks(&start, slots, 5, 6).unwrap();
-    assert_eq!(cuts_that_stop(&l1, &start), [6, 1]);
+    assert_eq!(cuts_that_stop(&l1, &start), [6, 0]);
     let l2 = Swap::with_rotating_records(&start, slots, [5, 6, 7]).unwrap();
     assert_eq!(cuts_that_stop(&l2, &start), [0, 0]);
     let l3 = Swap::with_two_logs(&start, slots, [5, 6], 7).unwrap();

@@ -6,7 +6,7 @@
 //!
 //! Under C3 a torn unit shows any of these contents at every read. What it holds means nothing
 //! there, and one torn unit stands for all.
-use crate::content::{Content, Unit};
+use crate::content::{Content, Takes, Unit};
 use crate::places::{Places, Sector};
 
 /// What a unit can hold after a cut, whatever it held before and whatever was being written.
@@ -38,7 +38,10 @@ pub fn by_program(places: &Places, sector: Sector, unit: u32, written: Content) 
             contents.push(written);
         }
     }
-    let damaged = |content| damaged(places, sector, unit, content);
+    let damaged = |content| {
+        let takes = places.case.contract.takes_after_a_cut(content);
+        damaged(places, sector, unit, content, takes)
+    };
     contents.into_iter().map(damaged).collect()
 }
 
@@ -70,21 +73,21 @@ pub fn by_erase(places: &Places, sector: Sector, old: &[Unit]) -> Vec<Vec<Unit>>
     let damaged = |contents: Vec<Content>| {
         let units = (0..).zip(contents);
         units
-            .map(|(unit, content)| damaged(places, sector, unit, content))
+            .map(|(unit, content)| damaged(places, sector, unit, content, Takes::Nothing))
             .collect()
     };
     contents.into_iter().map(damaged).collect()
 }
 
 /// What a unit is after a step on it that was cut or that was not allowed, if it holds this now.
-pub fn damaged(places: &Places, sector: Sector, unit: u32, content: Content) -> Unit {
+pub fn damaged(places: &Places, sector: Sector, unit: u32, content: Content, takes: Takes) -> Unit {
     let shaky = !places.case.contract.reads_are_steady();
     let content = one_name(places, sector, unit, content);
     // If a read can show this content anyway, there is no need to remember it.
     let forget = shaky && !sector.is_data() && listed(places, sector, unit).contains(&content);
     Unit {
         content: if forget { Content::GARBAGE } else { content },
-        started: true,
+        takes,
         shaky,
     }
 }

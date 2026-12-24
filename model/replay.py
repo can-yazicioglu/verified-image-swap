@@ -12,8 +12,8 @@ from typing import NamedTuple
 
 from .flash import (
     CONTRACTS,
+    ERASED,
     GARBAGE,
-    ONES,
     SHAKY,
     ZEROS,
     Content,
@@ -127,7 +127,7 @@ class ScriptedFlash:
         self.largest_number = 3 * swap.n
         slots = [f"{slot}[{i}]" for slot in "AB" for i in range(swap.n)]
         names = [*slots, "T", *swap.marks()]
-        self.sectors = {name: [Unit(GARBAGE, True)] * swap.units for name in names}
+        self.sectors = {name: [Unit(GARBAGE)] * swap.units for name in names}
         self.numbers = {
             (name, unit)
             for name, contents in swap.marks().items()
@@ -171,12 +171,12 @@ class ScriptedFlash:
 
     def erase(self, sector: str) -> None:
         units = range(len(self.sectors[sector]))
-        self.do(f"erase {sector}", sector, units, Unit(ONES, False), is_allowed=True)
+        self.do(f"erase {sector}", sector, units, ERASED, is_allowed=True)
 
     def program(self, sector: str, unit: int, value: Content) -> None:
-        is_allowed = self.contract.allows(self.sectors[sector][unit], value)
+        is_allowed = self.sectors[sector][unit].allows(value)
         what = f"program {sector}[{unit}] {value}"
-        self.do(what, sector, [unit], Unit(value, True), is_allowed)
+        self.do(what, sector, [unit], Unit(value), is_allowed)
 
     def do(
         self, what: str, sector: str, units: Sequence[int], after: Unit, is_allowed: bool
@@ -197,8 +197,8 @@ class ScriptedFlash:
         if line.kind in ("during", "goes on"):
             expect(len(line.contents) == len(units), "each unit needs one content")
             self.check_names(sector, units, line.contents)
-            is_shaky = self.contract.cut_units_are_shaky
-            left = [Unit(SHAKY if is_shaky else content, True) for content in line.contents]
+            by_program = is_allowed and after != ERASED
+            left = [self.torn(content, by_program) for content in line.contents]
             self.told.append("      leaves " + " ".join(str(unit.content) for unit in left))
         if line.kind != "before":
             for unit, content in zip(units, left, strict=True):
@@ -206,6 +206,13 @@ class ScriptedFlash:
         if line.kind in ("before", "during", "after"):
             self.told.append(f"    POWER CUT {line.kind} step {self.steps}")
             raise PowerCut
+
+    def torn(self, content: Content, by_allowed_program: bool) -> Unit:
+        """A unit that holds this instead of what the step was to leave. After a cut
+        erase and after a step that was not allowed it takes nothing."""
+        if self.contract.cut_units_are_shaky:
+            return Unit(SHAKY)
+        return Unit(content, self.contract.takes_after(by_allowed_program, content))
 
 
 class Images:
@@ -253,7 +260,7 @@ class Images:
             raise Mismatch("a new image is written only when both images are complete")
         for unit, held in enumerate(scratch):
             if is_part_of(held.content, order[1]):
-                scratch[unit] = Unit(GARBAGE, True)
+                scratch[unit] = Unit(GARBAGE)
 
     def is_wrong(self, name: str) -> bool:
         """Whether a slot sector is wrong in an order that would be right."""

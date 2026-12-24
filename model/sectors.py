@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from .flash import Sector
 
-# One number for each sector. Equal numbers mean equal contents and equal flags.
+# One number for each sector. Equal numbers mean that all units hold and take the same.
 State = tuple[int, ...]
 
 

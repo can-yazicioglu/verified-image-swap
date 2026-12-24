@@ -99,12 +99,19 @@ impl fmt::Debug for Content {
     }
 }
 
+/// What may be programmed into a unit before the next erase.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Takes {
+    Anything,
+    Zeros,
+    Nothing,
+}
+
 /// One write unit: what a read gives, and what no read can tell.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Unit {
     pub content: Content,
-    /// A program step was started here since the last complete erase of the sector.
-    pub started: bool,
+    pub takes: Takes,
     /// Only under C3: the unit was cut, and every read of it can show something else.
     pub shaky: bool,
 }
@@ -112,7 +119,7 @@ pub struct Unit {
 impl Unit {
     pub const ERASED: Unit = Unit {
         content: Content::ONES,
-        started: false,
+        takes: Takes::Anything,
         shaky: false,
     };
 
@@ -120,8 +127,17 @@ impl Unit {
     pub const fn programmed(content: Content) -> Unit {
         Unit {
             content,
-            started: true,
+            takes: Takes::Nothing,
             shaky: false,
+        }
+    }
+
+    /// Whether the library may start to program this into the unit.
+    pub fn allows(self, written: Content) -> bool {
+        match self.takes {
+            Takes::Anything => true,
+            Takes::Zeros => written == Content::ZEROS,
+            Takes::Nothing => false,
         }
     }
 }

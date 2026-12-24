@@ -42,6 +42,15 @@ impl Layout {
         }
     }
 
+    /// `TwoLogs` keeps to its price if one log has room for the marks of all steps. The other two always
+    /// do.
+    pub open spec fn keeps_to_price<const W: usize>(self, m: Memory<W>, slots: Slots) -> bool {
+        match self {
+            Layout::TwoLogs { logs, .. } => 3 * slots.len < m[logs[0] as int].len(),
+            _ => true,
+        }
+    }
+
     pub open spec fn mark_sectors(self) -> Seq<int> {
         match self {
             Layout::FlagAndMarks { marks, flag } => seq![marks as int, flag as int],
@@ -90,8 +99,7 @@ impl Layout {
 /// If the request got through, the images have changed places. If it was cut, they have changed
 /// places or they are where they were. Without a cut it gets through.
 ///
-/// The price of `TwoLogs` counts on room for a mark per step in one log. Without that room the
-/// layout also works, with more erases.
+/// If `TwoLogs` does not keep to its price, it needs more erases. All else holds as well.
 #[verus::trusted(spec)]
 pub fn one_update<const W: usize, D: Device<W>>(
     device: &mut D,
@@ -109,9 +117,7 @@ pub fn one_update<const W: usize, D: Device<W>>(
         }),
         old(device).run().cuts_left == 0 ==> got_through,
         untouched_but(old(device)@, final(device)@, layout.used(slots)),
-        (layout matches Layout::TwoLogs { logs, .. } ==> 3 * slots.len < old(
-            device,
-        )@[logs[0] as int].len()) ==> {
+        layout.keeps_to_price(old(device)@, slots) ==> {
             let cuts = old(device).run().cuts_left - final(device).run().cuts_left;
             final(device).run().erases <= old(device).run().erases + layout.price(
                 slots.len as int,
@@ -188,8 +194,8 @@ pub ghost struct Day<const W: usize> {
 
 /// What follows from a day for the next one. Without a request the images are where the application left
 /// them. If the request got through, they have changed places. If it was cut, it is one or the other. If
-/// power-ons are missing between the two days, their boots were cut. Each cut has hit one boot or one
-/// request.
+/// power-ons are missing between the two days, a cut has hit each of them. Each cut has hit one boot or
+/// one request.
 #[verus::trusted]
 pub open spec fn leads_to<const W: usize>(day: Day<W>, next: Day<W>, slots: Slots) -> bool {
     let Slots { a, b, len, .. } = slots;
@@ -242,6 +248,7 @@ pub fn any_life<const W: usize, D: Device<W>>(
             },
         days@.last().number >= wishes@.len(),
         days@.last().flash == final(device)@,
+        days@.last().cuts_left == final(device).run().cuts_left,
         untouched_but(old(device)@, final(device)@, layout.used(slots)),
 {
     // This tells the prover that the numbers of all sectors fit into a `u32`.
@@ -353,6 +360,7 @@ fn live<const W: usize, M: Marks<W>, D: Device<W>>(
             &&& in_place(old(device)@, days@[0].flash, a, b, len)
             &&& days@.last().number >= wishes@.len()
             &&& days@.last().flash == final(device)@
+            &&& days@.last().cuts_left == final(device).run().cuts_left
         }),
         forall|i: int|
             0 < i < days@.len() ==> leads_to(days@[i - 1], #[trigger] days@[i], swap.slots),

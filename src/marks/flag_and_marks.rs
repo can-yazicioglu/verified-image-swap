@@ -5,8 +5,9 @@ use super::*;
 verus! {
 
 /// Step `k` is done when unit `k` of the sector `marks` is set. The marks count only while the
-/// flag is set. The flag is set only after the marks have been erased completely, and it is
-/// erased only while all marks are set. So no half-erased row of marks is ever believed.
+/// flag is set. They are erased only while it is not, so no half-erased row of marks is ever believed.
+/// After `format` the flag itself is erased only while all marks are set or all are erased. Then nothing
+/// is lost whatever a cut leaves in it: nothing is due, or a swap is due and no copy is done.
 ///
 /// A swap never erases a mark. That is what makes the layout cheap, and also what ties it to C1:
 /// a mark that was cut and still reads as erased has to be programmed a second time.
@@ -18,7 +19,7 @@ pub struct FlagAndMarks {
 
 /// If this unit reads as erased, C1 lets it be set, because nobody here programs ones.
 pub open spec fn can_be_set<const W: usize>(unit: Unit<W>) -> bool {
-    is_ones(unit.data) ==> !(unit.past is Programmed)
+    is_ones(unit.data) ==> unit.past is Erased || unit.past is CutInProgram
 }
 
 impl<const W: usize> Marks<W> for FlagAndMarks {
@@ -50,8 +51,7 @@ impl<const W: usize> Marks<W> for FlagAndMarks {
     open spec fn legible(&self, m: Memory<W>) -> bool {
         let flag = m[self.flag as int][0];
         let marks = m[self.marks as int];
-        &&& can_be_set(flag)
-        &&& is_ones(flag.data) || {
+        is_ones(flag.data) || {
             &&& forall|u: int| 0 <= u < self.steps ==> can_be_set(#[trigger] marks[u])
             &&& forall|u: int, v: int|
                 0 <= u < v < self.steps && is_ones((#[trigger] marks[u]).data) ==> is_ones(
@@ -146,14 +146,18 @@ impl<const W: usize> Marks<W> for FlagAndMarks {
     }
 
     fn request<F: Flash<W>>(&self, flash: &mut F) -> Result<(), F::Error> {
-        // With the flag down the marks can hold anything, and a cut could leave a half-erased flag
-        // that looks set. So the flag is erased only if it is up. Then all marks are set.
-        if !reads_ones(&flash.read(self.flag, 0)?) {
+        // If the flag is set, all marks are. If it is not, the marks can hold anything, and an erase
+        // that was cut may have left the flag as it is. So it is erased as well, but after the marks.
+        let is_set = !reads_ones(&flash.read(self.flag, 0)?);
+        if is_set {
             flash.erase(self.flag)?;
         }
         flash.erase(self.marks)?;
         proof {
             count_marks(flash@[self.marks as int], 0, 0, self.steps as int);
+        }
+        if !is_set {
+            flash.erase(self.flag)?;
         }
         let asked = flash.program(self.flag, 0, &zeros());
         proof {

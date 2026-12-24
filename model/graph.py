@@ -12,8 +12,8 @@ from typing import Any, NamedTuple
 
 from .calls import CallBook, Copied, Step
 from .flash import (
+    ERASED,
     GARBAGE,
-    ONES,
     SHAKY,
     Content,
     Contract,
@@ -113,7 +113,7 @@ class Cell:
         self.scratch = places["T"]
         self.table = SectorTable()
         self.book = CallBook(swap, places, self.table, self.cuts)
-        self.clean = self.table.number(filled(ONES, swap.units, started=False))
+        self.clean = self.table.number((ERASED,) * swap.units)
         self.complete = {
             order: tuple(
                 self.table.number(image_sector(image, i, swap.units))
@@ -177,7 +177,7 @@ class Cell:
         if key not in self.outdated:
             number, replaced = key
             sector = tuple(
-                Unit(GARBAGE, True) if is_part_of(unit.content, replaced) else unit
+                Unit(GARBAGE) if is_part_of(unit.content, replaced) else unit
                 for unit in self.table.sector(number)
             )
             self.outdated[key] = self.table.number(sector)
@@ -211,8 +211,8 @@ class Cell:
                 allowed, done, cut_short = self.program(step, old, value)
                 if not allowed and not self.carry_on:
                     where = f"{self.names[place]}[{step.unit}]"
-                    text = f"{where} is programmed again, although it was started before"
-                    text += " and not erased since."
+                    text = f"{where} is programmed again, although it takes nothing"
+                    text += " before the next erase."
                     event = Event("starts", step, value, from_shaky=from_shaky)
                     yield False, event, Failure(FORBIDDEN, text)
                     continue
@@ -244,7 +244,7 @@ class Cell:
         key = step.place, old, step.unit, value
         if key not in self.programmed:
             sector, name = self.table.sector(old), self.names[step.place]
-            allowed = self.contract.allows(sector[step.unit], value)
+            allowed = sector[step.unit].allows(value)
             torn = self.cuts.during_program(name, sector, step.unit, value)
             cut_short = [self.table.number(left) for left in torn]
             done = [self.table.number(write_unit(sector, step.unit, value))]
@@ -272,6 +272,8 @@ class Cell:
         if result == ALREADY_DUE:
             text = "boot() has returned, but the next request is refused."
             yield False, event, Failure(REFUSED, text)
+            # The application cannot know now what to expect, as after a cut.
+            yield False, event, (state, due, POWER_ON)
             return
         if result == ASKED:
             yield False, event, (state, due._replace(request="complete"), POWER_ON)

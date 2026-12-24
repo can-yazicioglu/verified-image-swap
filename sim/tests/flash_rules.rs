@@ -102,38 +102,38 @@ fn cut(step: u32, cut: Cut) -> Plan {
     }
 }
 
-fn started(content: Content) -> Unit {
+/// A unit that takes nothing more before the next erase.
+fn used(content: Content) -> Unit {
     Unit::programmed(content)
 }
 
 fn shaky(content: Content) -> Unit {
     Unit {
-        content,
-        started: true,
         shaky: true,
+        ..used(content)
     }
 }
 
 #[test]
-fn at_the_start_everything_is_started_and_only_the_images_are_complete() {
+fn at_the_start_no_unit_takes_anything_and_only_the_images_are_complete() {
     let bench = Bench::new(Contract::C1);
-    let image = |image| [0, 1, 2].map(|unit| started(Content::of_image(image, 0, unit)));
+    let image = |image| [0, 1, 2].map(|unit| used(Content::of_image(image, 0, unit)));
     assert_eq!(bench.units(Sector::A(0)), image(Image::X));
     assert_eq!(bench.units(Sector::B(0)), image(Image::Y));
     for sector in [Sector::T, Sector::M, Sector::F] {
-        assert_eq!(bench.units(sector), [started(GARBAGE); 3]);
+        assert_eq!(bench.units(sector), [used(GARBAGE); 3]);
     }
 }
 
 #[test]
-fn an_erase_leaves_ones_that_are_not_started() {
+fn an_erase_leaves_ones_that_take_anything() {
     let mut bench = Bench::new(Contract::C2);
     bench.erase_marks();
     bench.only_changed(Sector::M);
 }
 
 #[test]
-fn a_program_step_changes_one_unit_and_starts_it() {
+fn a_program_step_changes_one_unit_and_uses_it_up() {
     let mut bench = Bench::new(Contract::C2);
     bench.erase_marks();
     let m = bench.number(Sector::M);
@@ -142,7 +142,7 @@ fn a_program_step_changes_one_unit_and_starts_it() {
         .unwrap();
     assert_eq!(
         bench.units(Sector::M),
-        [Unit::ERASED, started(SEVEN), Unit::ERASED]
+        [Unit::ERASED, used(SEVEN), Unit::ERASED]
     );
     bench.only_changed(Sector::M);
 }
@@ -159,8 +159,8 @@ fn a_read_gives_the_content_and_changes_nothing() {
 }
 
 #[test]
-fn a_cut_during_an_erase_leaves_anything_and_everything_counts_as_started() {
-    for (contract, unit) in [(Contract::C1, started as fn(_) -> _), (Contract::C3, shaky)] {
+fn a_cut_during_an_erase_leaves_anything_and_no_unit_takes_anything() {
+    for (contract, unit) in [(Contract::C1, used as fn(_) -> _), (Contract::C3, shaky)] {
         let mut bench = Bench::new(contract);
         let m = bench.number(Sector::M);
         let torn = Cut::During(vec![ONES, GARBAGE, SEVEN]);
@@ -176,7 +176,7 @@ fn a_cut_during_an_erase_leaves_anything_and_everything_counts_as_started() {
 
 #[test]
 fn a_cut_during_a_program_step_leaves_anything_in_this_unit() {
-    for (contract, unit) in [(Contract::C2, started as fn(_) -> _), (Contract::C3, shaky)] {
+    for (contract, unit) in [(Contract::C2, used as fn(_) -> _), (Contract::C3, shaky)] {
         for content in [ONES, GARBAGE, SEVEN, ZEROS] {
             let mut bench = Bench::new(contract);
             bench.erase_marks();
@@ -213,7 +213,7 @@ fn a_cut_before_or_after_a_step_leaves_no_half_finished_work() {
     assert_eq!(result, Err(Stop::PowerCut));
     assert_eq!(
         bench.units(Sector::M),
-        [started(ZEROS), Unit::ERASED, Unit::ERASED]
+        [used(ZEROS), Unit::ERASED, Unit::ERASED]
     );
 }
 
@@ -238,7 +238,7 @@ fn a_unit_can_be_programmed_once_after_an_erase() {
     for contract in Contract::ALL {
         let mut bench = Bench::new(contract);
         let m = bench.number(Sector::M);
-        // At the start every unit is started.
+        // At the start no unit takes anything.
         let result = bench.with(Plan::default(), |flash| flash.program(m, 0, &SEVEN.0));
         assert_eq!(result, Err(Stop::Forbidden));
         bench.erase_marks();
@@ -249,26 +249,19 @@ fn a_unit_can_be_programmed_once_after_an_erase() {
         });
         assert_eq!(
             bench.units(Sector::M),
-            [started(SEVEN), started(SEVEN), Unit::ERASED]
+            [used(SEVEN), used(SEVEN), Unit::ERASED]
         );
     }
 }
 
-/// The one point in which C1 and C2 differ: zeros over a unit that was cut and still reads ONES.
+/// The one point in which C1 and C2 differ: zeros over a unit in which a program step was cut and that
+/// still reads ONES.
 #[test]
 fn only_c1_allows_a_second_attempt_and_only_with_zeros_over_ones() {
     for contract in Contract::ALL {
         for left in [ONES, GARBAGE, SEVEN, ZEROS] {
             for written in [ZEROS, SEVEN] {
-                let unit = started(left);
                 let retry = contract == Contract::C1 && left == ONES && written == ZEROS;
-                assert_eq!(
-                    contract.allows(unit, written),
-                    retry,
-                    "{written} over {left}"
-                );
-                assert!(contract.allows(Unit::ERASED, written));
-
                 let mut bench = Bench::new(contract);
                 bench.erase_marks();
                 let m = bench.number(Sector::M);
@@ -279,39 +272,54 @@ fn only_c1_allows_a_second_attempt_and_only_with_zeros_over_ones() {
                 let again = bench.with(Plan::default(), |flash| flash.program(m, 0, &written.0));
                 assert_eq!(again, if retry { Ok(()) } else { Err(Stop::Forbidden) });
                 if retry {
-                    assert_eq!(bench.units(Sector::M)[0], started(ZEROS));
+                    assert_eq!(bench.units(Sector::M)[0], used(ZEROS));
                 }
             }
         }
     }
 }
 
-/// `Contract::allows` cannot tell ones that somebody has programmed from those that a cut has left.
+/// Neither ones that an erase has left that was cut, nor ones that somebody has programmed.
 #[test]
-#[should_panic(expected = "a mark is programmed with ONES")]
-fn nobody_programs_ones_into_a_mark() {
-    let mut bench = Bench::new(Contract::C1);
-    bench.erase_marks();
-    let m = bench.number(Sector::M);
-    let _ = bench.with(Plan::default(), |flash| flash.program(m, 0, &ONES.0));
+fn no_contract_allows_zeros_over_other_ones() {
+    for contract in Contract::ALL {
+        let mut bench = Bench::new(contract);
+        let m = bench.number(Sector::M);
+        let torn = Cut::During(vec![ONES; 3]);
+        bench
+            .with(cut(1, torn), |flash| flash.erase(m))
+            .unwrap_err();
+        let zeros = bench.with(Plan::default(), |flash| flash.program(m, 0, &ZEROS.0));
+        assert_eq!(zeros, Err(Stop::Forbidden));
+
+        bench.erase_marks();
+        bench.with(Plan::default(), |flash| {
+            assert_eq!(flash.program(m, 0, &ONES.0), Ok(()));
+            assert_eq!(flash.program(m, 0, &ZEROS.0), Err(Stop::Forbidden));
+        });
+    }
 }
 
 #[test]
 fn a_step_that_is_not_allowed_can_be_carried_out_and_leaves_anything() {
-    for (contract, unit) in [(Contract::C2, started as fn(_) -> _), (Contract::C3, shaky)] {
-        let mut bench = Bench::new(contract);
-        let m = bench.number(Sector::M);
-        let plan = Plan {
+    for contract in Contract::ALL {
+        let carried_out = Plan {
             forbidden: Some(ONES),
             ..Plan::default()
         };
-        bench
-            .with(plan, |flash| flash.program(m, 0, &ZEROS.0))
-            .unwrap();
-        assert_eq!(
-            bench.units(Sector::M),
-            [unit(ONES), started(GARBAGE), started(GARBAGE)]
-        );
+        let cut_as_well = cut(1, Cut::During(vec![ONES]));
+        for (plan, result) in [(carried_out, Ok(())), (cut_as_well, Err(Stop::PowerCut))] {
+            let mut bench = Bench::new(contract);
+            let m = bench.number(Sector::M);
+            let done = bench.with(plan, |flash| flash.program(m, 0, &ZEROS.0));
+            assert_eq!(done, result);
+            // Not even C1 gives another attempt after that.
+            let left = match contract {
+                Contract::C3 => shaky(ONES),
+                _ => used(ONES),
+            };
+            assert_eq!(bench.units(Sector::M), [left, used(GARBAGE), used(GARBAGE)]);
+        }
     }
 }
 

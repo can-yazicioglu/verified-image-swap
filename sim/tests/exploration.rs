@@ -17,13 +17,18 @@ fn case(layout: Layout, contract: Contract, image_sectors: u32, units: u32) -> C
 }
 
 /// Power-on states of the cases that hold, and all ways to cut the runs that start there.
-const COUNTED: [(Layout, u32, u32, u64, u64); 6] = [
-    (Layout::L1, 1, 3, 2_028, 144_722),
-    (Layout::L2, 1, 1, 522, 39_204),
-    (Layout::L2, 1, 2, 8_592, 767_520),
-    (Layout::L3, 1, 2, 17_501, 2_280_536),
-    (Layout::L3, 1, 3, 47_255, 7_636_424),
-    (Layout::L3, 1, 4, 103_853, 24_131_968),
+const COUNTED: [(Layout, Contract, u32, u32, u64, u64); 11] = [
+    (Layout::L1, Contract::C1, 1, 3, 2_140, 154_832),
+    (Layout::L2, Contract::C1, 1, 1, 732, 55_944),
+    (Layout::L2, Contract::C1, 1, 2, 9_384, 841_968),
+    (Layout::L3, Contract::C1, 1, 2, 18_549, 2_430_150),
+    (Layout::L3, Contract::C1, 1, 3, 48_569, 7_881_358),
+    (Layout::L3, Contract::C1, 1, 4, 106_175, 24_724_846),
+    (Layout::L2, Contract::C2, 1, 1, 522, 39_204),
+    (Layout::L2, Contract::C2, 1, 2, 8_592, 767_520),
+    (Layout::L3, Contract::C2, 1, 2, 17_501, 2_280_536),
+    (Layout::L3, Contract::C2, 1, 3, 47_255, 7_636_424),
+    (Layout::L3, Contract::C2, 1, 4, 103_853, 24_131_968),
 ];
 
 fn cuts(findings: &Findings) -> [Option<u32>; 3] {
@@ -49,10 +54,11 @@ fn quick_exploration() {
         assert_eq!(cuts(findings), expected, "{case:?}");
         if case.should_hold() {
             assert!(findings.holds(), "{case:?} {findings:?}");
+            let size = (case.image_sectors, case.units);
             let (.., states, ways) = COUNTED
                 .into_iter()
-                .find(|(layout, n, units, ..)| {
-                    (*layout, *n, *units) == (case.layout, case.image_sectors, case.units)
+                .find(|(layout, contract, n, units, ..)| {
+                    (*layout, *contract, (*n, *units)) == (case.layout, case.contract, size)
                 })
                 .expect("a counted case");
             assert_eq!((findings.states, findings.cuts), (states, ways), "{case:?}");

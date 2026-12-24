@@ -7,37 +7,32 @@ count by count. The library in `src/` does the same steps in the same order.
 ## 1. Flash
 
 - `S` sectors, each with `U` write units. All sectors have the same size.
-- A unit has a **content** and a hidden flag **started**. The flag says whether a program step was
-  started on the unit since the last complete erase of its sector. The code cannot read the flag.
+- A unit has a **content**, and it **takes** anything, only zeros or nothing: what may be programmed
+  into it before the next erase. The code can read the content, but not what the unit takes.
 - Special contents: ONES (all bits one), ZEROS (all bits zero). Everything else is some other
   content.
-- `erase(s)`: afterwards every unit of sector `s` reads ONES and is not started.
-- `program(s, u, v)`: afterwards unit `u` of sector `s` reads `v` and is started. No other unit
-  changes.
+- `erase(s)`: afterwards every unit of sector `s` reads ONES and takes anything.
+- `program(s, u, v)`: may be started if unit `u` of sector `s` takes `v`. Afterwards the unit reads `v`
+  and takes nothing. No other unit changes.
 - `read(s, u)`: gives the content.
-- **Power cut.** The power can fail before, during and after every erase and every program step.
+- **Power cut.** The power can fail before, during and after every erase and every program step. Sectors
+  and units that are not being written or erased stay as they are. RAM is lost.
   - before: the flash is as it was before the step
-  - during `erase(s)`: every unit of `s` has any content (each unit on its own) and counts as
-    started
-  - during `program(s, u, v)`: unit `u` has any content and counts as started
+  - during `erase(s)`: every unit of `s` has any content (each unit on its own) and takes nothing
+  - during `program(s, u, v)`: unit `u` has any content, and the contract says what it takes
   - after: the flash is as after the completed step
-  - Sectors and units that are not being written or erased stay as they are. RAM is lost.
 
 ### Contracts
 
-| Contract | when may `program(s, u, v)` be started | what a cut unit reads as |
+| Contract | What a unit takes after a cut during a program step on it | What a cut unit reads as |
 |---|---|---|
-| C1 | unit not started, or a cut has hit it, it still reads ONES and `v` is ZEROS | any content, but the same at every read until the next erase or program step |
-| C2 | unit not started | as C1 |
-| C3 | unit not started | any content, and it can be another one at every read, until the next complete erase (then ONES) |
+| C1 | ZEROS if it reads ONES, otherwise nothing | any content, but the same at every read until the next erase or program step |
+| C2 | nothing | as C1 |
+| C3 | nothing | any content, and it can be another one at every read, until the next complete erase (then ONES) |
 
-Under C3 a unit that was cut stays "shaky" until its sector is completely erased. Under C1 a
-completed `program(.., ZEROS)` on a cut unit that reads ONES makes it read ZEROS. Nothing is
-promised for zeros over a unit that reads as anything else, or that was programmed with ONES.
-
-The flag does not say whether the last step on a unit was cut. It does not have to, because no layout
-programs ONES into a mark. So a mark that is started and reads ONES is one that a cut has hit. Both
-searches stop with an error if a layout does program ONES there.
+Under C3 a unit that was cut stays "shaky" until its sector is completely erased. An image with a shaky
+unit is not complete, whatever this unit shows. Under C1 the step with zeros can be cut again, and then
+the same line of the table counts again.
 
 ## 2. The two images and the scratch sector
 
@@ -90,15 +85,18 @@ as **set** when it reads anything other than ONES.
 - `load`: read `F[0]`. Not set: idle. Otherwise read `M[0], M[1], ..` up to the first mark that is
   not set (or up to `3n`). If all `3n` marks are set: idle. Otherwise due, and the index of the
   first mark that is not set is the number of steps done.
-- `request`: read `F[0]`. If the flag is set: `erase(F)`. Then `erase(M)`, `program(F, 0, ZEROS)`.
-  (When the flag is not set, the marks can be garbage. A cut during an erase of `F` could then leave
-  the flag looking set, so `F` is erased only while all marks are set.)
+- `request`: read `F[0]`. If the flag is set: `erase(F)`, `erase(M)`. If not: `erase(M)`, `erase(F)`.
+  Then `program(F, 0, ZEROS)`. (A cut during an erase of `F` can leave the flag looking set. While all
+  marks are set, this means idle. While all are erased, it means due with no step done. But when the
+  flag is not set, the marks can be garbage, so they have to be erased before the flag. It cannot be
+  left as it is, because a cut may have hit it before.)
 - `resume(k)`: nothing.
 - `advance(k)`: `program(M, k, ZEROS)`.
 - Reads: `load` reads as described. `request` reads `F[0]` again. `advance` reads nothing.
 
 After a finished swap the flag stays set and all marks are set, which means idle. The marks are
-erased only while the flag is not set. The flag is erased only while all marks are set.
+erased only while the flag is not set. After `format` the flag is erased only while all marks are set
+or all are erased.
 
 ### L2, three records in turn
 
@@ -109,7 +107,7 @@ but `next(3n) = 0`. `prev(p) = p - 1`, but `prev(0) = 3n`. Sector indices count 
 - Reading: all three records are read once, `x[0], x[1], x[2]` in this order. Each is a number
   `<= 3n` or something else (invalid).
 - Record `j` is **the newest** when `x[j]` is a number `<= 3n`, `x[j+2] = prev(x[j])`, and `x[j+1]`
-  is not `next(x[j])`. In every state that can occur there is exactly one newest record.
+  is not `next(x[j])`. Under C1 and C2 there is always exactly one, once `format` is complete.
 - `load`: the newest record `p` says idle or due.
 - `write_next`: with `j` the sector and `p` the number of the newest record: `erase(R[j+1])`,
   `program(R[j+1], 0, next(p))`.
@@ -139,7 +137,7 @@ ONES.
 - `open(k)`: let `c` be the current log and `o = 1 - c` the other one. `erase(G[o])`,
   `program(G[o], 0, k)`, `erase(H)`, and if `o = 1` also `program(H, 0, ZEROS)`. From now on `o` is
   current and its next free mark is unit 1.
-- `format`: `erase(G[0])`, `erase(H)`. (An erased base is not a number `<= 3n`, so this is idle.)
+- `format`: `erase(G[0])`, `erase(H)`. (An erased base is not a number `< 3n`, so this is idle.)
 - `request`: `open(0)`.
 - `resume(k)`: `open(k)`.
 - `advance(k)`: if the current log still has a free mark: `program(G[c], next free mark, ZEROS)`.
@@ -155,7 +153,7 @@ power goes off and on again. The power can also be cut at any point of `boot()` 
 is no limit on the number of cuts, boots, new images and requests.
 
 Start: slot A holds image X, slot B holds image Y, both complete. `T` and the mark sectors hold
-garbage. All units are started. Then `format` runs once without a cut. The first power-on follows.
+garbage. No unit takes anything. Then `format` runs once without a cut. The first power-on follows.
 
 **A new image** is complete, and it has nothing in common with any image before it. It takes over the
 name of the image that it replaces. So slot B holds after it what it held before, by name, and all units
@@ -188,12 +186,14 @@ A layout is **broken** under a contract when one of these fails for some sequenc
 - *image-lost after c cuts*: the smallest number of cuts after which a `boot()` returns and the two
   slots do not hold both images complete, in whatever order.
 
-For the last two, a program step that the contract does not allow is carried out anyway and leaves
-the unit with any content (under C3 a shaky one). A kind that cannot happen is reported as such.
+For the last two, a program step that the contract does not allow is carried out anyway. It leaves the
+unit with any content (under C3 a shaky one), and then the unit takes nothing. A kind that cannot happen
+is reported as such.
 
 It is also broken when a request is refused after a `boot()` that has returned, or when `boot()`
 says something that is not true: SWAPPED although nobody has asked, or NOTHING_TO_DO after it has
-changed something. No number is given for these.
+changed something. No number is given for these. After a request that was refused either order is right,
+as after one that was cut.
 
 ## 5. What the exhaustive runs explore and count
 
@@ -215,9 +215,9 @@ Contents used for a torn unit, so that both programs count the same states:
   the content that was being written.
 - In the compiled code a unit has four bytes here.
 
-A **power-on state** is the full flash (content and started flag of every unit, and under C3 the
-shaky flag) at a moment when the power comes on. Two power-on states are the same when all of this
-is the same. The count includes the state after `format`, the states after every cut (before,
+A **power-on state** is the full flash (what every unit holds, what it takes, and under C3 whether it
+is shaky) at a moment when the power comes on. Two power-on states are the same when all of this is the
+same. The count includes the state after `format`, the states after every cut (before,
 during, after every step) and the states after a completed `boot()`, a new image or a completed
 `ask()`.
 
@@ -234,16 +234,18 @@ Both programs also search these layouts and have to find a failure in each of th
 1. L1 without the flag, under C1: `load` looks at the marks only, a swap is due unless all marks are
    set, `request` is just `erase(M)`.
 2. L1 where `request` always starts with `erase(F)`, also when the flag is not set, under C1.
-3. L2 with two sectors instead of three.
-4. L3 where `resume` goes on in the current log instead of opening the other one, under C2.
-5. L1 where the last mark that is set counts, whatever stands before it, under C2. The steps done are the
-   index of this mark plus one. Under C1 the search finds no failure.
+3. L1 where `request` erases the flag only when it is set, under C1. Then a cut during that erase can
+   leave a flag that is not set and takes nothing.
+4. L2 with two sectors instead of three.
+5. L3 where `resume` goes on in the current log instead of opening the other one, under C2.
+6. L1 where the last mark that is set counts, whatever stands before it, under C2. The steps done are the
+   index of this mark plus one. Under C1 the search finds no failure for images of one and two sectors.
 
 The model alone also searches L1 with one more mark, `M[3n]`, which says that the whole swap is
 complete. It is set after the last step, and then nothing is due, whatever the other marks show. If all
 other marks are set and this one is not, `boot` sets it and makes no copy. Under C2 one cut is still
-enough for a step that is not allowed, but an image is lost only after two. Under C1 the search finds
-no failure.
+enough for a step that is not allowed and for the wrong order, but an image is lost only after two.
+Under C1 the search finds no failure. Both are for images of one and two sectors.
 
 The model also has to reject three versions of L1 under C1 that do not say or do what T1 and T4 ask
 for: a `boot()` with nothing to do that returns SWAPPED, one that has exchanged the images and returns

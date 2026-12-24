@@ -10,16 +10,25 @@ use power_cuts::device::{library, Call, Device, End, Program, Reply};
 use power_cuts::flash::{Cut, Fate, NoCuts, Op};
 use power_cuts::places::{Places, Sector};
 
-/// The units that were cut read as in this memory. The power fails at one step, or not at all.
+/// The power fails in one step, or after it, or not at all. The units that a cut has hit read as they do in
+/// this memory.
 struct ReadsLike<'m> {
     memory: &'m [Unit],
     places: &'m Places,
-    cut: Option<(u32, Cut)>,
+    in_step: Option<u32>,
+    after_step: Option<u32>,
 }
 
 impl Fate for ReadsLike<'_> {
-    fn power(&mut self, step: u32, _op: Op) -> Option<Cut> {
-        Some(self.cut.take_if(|(at, _)| *at == step)?.1)
+    fn power(&mut self, step: u32, op: Op) -> Option<Cut> {
+        let units = match op {
+            Op::Erase(_) => self.places.case.units,
+            Op::Program(..) => 1,
+        };
+        if self.in_step == Some(step) {
+            return Some(Cut::During(vec![Content::GARBAGE; units as usize]));
+        }
+        (self.after_step == Some(step)).then_some(Cut::After)
     }
 
     fn shaky_read(&mut self, _read: u32, sector: Sector, unit: u32, _left: Content) -> Content {
@@ -32,33 +41,110 @@ impl Fate for ReadsLike<'_> {
     }
 }
 
-/// A device whose application has just been started, with nothing to do for the library.
-fn at_rest<'a>(places: &'a Places, program: &'a dyn Program) -> Device<'a> {
-    let mut device = Device::new(places, program);
-    let end = device.call(Call::Boot, &mut NoCuts);
-    assert_eq!(end, End::Returned(Reply::NothingToDo));
-    device
+/// The library with one layout, and what it makes of a flash.
+struct Bench {
+    places: Places,
+    program: Box<dyn Program>,
 }
 
-/// What the flash holds after the first steps of a request. The power fails after them.
-fn after_steps(places: &Places, program: &dyn Program, steps: u32) -> Vec<Unit> {
-    let mut device = at_rest(places, program);
-    if steps > 0 {
+impl Bench {
+    fn new(case: Case) -> Bench {
+        let places = Places::new(case);
+        let program = library(&places);
+        Bench { places, program }
+    }
+
+    fn device(&self, memory: &[Unit]) -> Device<'_> {
+        let mut device = Device::new(&self.places, &*self.program);
+        device.memory = memory.to_vec();
+        device
+    }
+
+    /// The flash after a call that gets through.
+    fn after(&self, memory: &[Unit], call: Call, reply: Reply) -> Vec<Unit> {
+        let mut device = self.device(memory);
+        assert_eq!(device.call(call, &mut NoCuts), End::Returned(reply));
+        device.memory
+    }
+
+    /// The flash after the first steps of a call. The power fails after the last of them.
+    fn after_steps(&self, memory: &[Unit], call: Call, steps: u32) -> Vec<Unit> {
+        if steps == 0 {
+            return memory.to_vec();
+        }
+        let mut device = self.device(memory);
         let mut fate = ReadsLike {
             memory: &[],
-            places,
-            cut: Some((steps, Cut::After)),
+            places: &self.places,
+            in_step: None,
+            after_step: Some(steps),
         };
-        assert_eq!(device.call(Call::Ask, &mut fate), End::PowerCut);
+        assert_eq!(device.call(call, &mut fate), End::PowerCut);
+        device.memory
     }
-    device.memory
+
+    /// Two flashes in which nothing is due. One is as the factory leaves it. The other has seen a swap in
+    /// two boots, since the power failed during the first one. With L3 log 1 can count then, and the
+    /// next request ends with an erase of the pointer.
+    fn at_rest(&self) -> [Vec<Unit>; 2] {
+        let new = Device::new(&self.places, &*self.program).memory;
+        let asked = self.after(&new, Call::Ask, Reply::Asked);
+        let used = self.after_steps(&asked, Call::Boot, 4);
+        let used = self.after(&used, Call::Boot, Reply::Swapped);
+        [new, used]
+    }
+
+    /// Whether a boot that finds this in the flash goes to work.
+    fn goes_to_work(&self, memory: &[Unit]) -> bool {
+        let end = self.device(memory).call(Call::Boot, &mut NoCuts);
+        end != End::Returned(Reply::NothingToDo)
+    }
+
+    /// The first step of a request after which a boot goes to work, and the flash before and after it.
+    fn step_that_counts(&self, memory: &[Unit]) -> (u32, Vec<Unit>, Vec<Unit>) {
+        assert!(!self.goes_to_work(memory));
+        let after = |steps| self.after_steps(memory, Call::Ask, steps);
+        let step = (1..).find(|&step| self.goes_to_work(&after(step)));
+        let step = step.expect("a request that is complete has an effect");
+        (step, after(step - 1), after(step))
+    }
 }
 
-/// Whether a boot that finds this in the flash goes to work.
-fn goes_to_work(places: &Places, program: &dyn Program, memory: &[Unit]) -> bool {
-    let mut device = Device::new(places, program);
-    device.memory = memory.to_vec();
-    device.call(Call::Boot, &mut NoCuts) != End::Returned(Reply::NothingToDo)
+/// It does not take a whole unit that reads differently every time. In the unit that this step changes one
+/// loose bit is enough, whichever bit it is. The others can be steady as they were before the step, or as
+/// they are after it.
+#[test]
+fn one_loose_bit_is_enough() {
+    let (mut tried, mut erases) = (0, 0);
+    for layout in Layout::ALL {
+        for case in Case::of_size(layout, Contract::C3, 2) {
+            let bench = Bench::new(case);
+            for memory in bench.at_rest() {
+                let (_, before, complete) = bench.step_that_counts(&memory);
+                let changes = |at: &usize| before[*at] != complete[*at];
+                let changed: Vec<usize> = (0..memory.len()).filter(changes).collect();
+                let [at] = changed[..] else {
+                    panic!("this step changes {} units: {case:?}", changed.len());
+                };
+                let works_with = |bits: u32| {
+                    let mut memory = complete.clone();
+                    memory[at] = Unit::programmed(Content(bits.to_le_bytes()));
+                    bench.goes_to_work(&memory)
+                };
+                let bits = |memory: &[Unit]| u32::from_le_bytes(memory[at].content.0);
+                let (old, new) = (bits(&before), bits(&complete));
+                erases += u32::from(new == u32::MAX);
+                for bit in (0..32).filter(|bit| (old ^ new) >> bit & 1 == 1) {
+                    let decides = |rest: u32| works_with(rest) != works_with(rest ^ 1 << bit);
+                    assert!(decides(old) || decides(new), "bit {bit}: {case:?}");
+                    tried += 1;
+                }
+            }
+        }
+    }
+    // The record of L2 is a 1, so one of its bits stays as it is. In two of the three cases with L3 the
+    // second request ends with an erase.
+    assert_eq!((tried, erases), (2 * (32 + 2 * 31 + 3 * 32), 2));
 }
 
 #[test]
@@ -72,47 +158,38 @@ fn one_cut_in_a_request_breaks_every_layout() {
         (Layout::L3, 5),
     ] {
         for case in Case::of_size(layout, Contract::C3, image_sectors) {
-            let places = Places::new(case);
-            let program = library(&places);
-            let step = (1..)
-                .find(|&step| {
-                    goes_to_work(&places, &*program, &after_steps(&places, &*program, step))
-                })
-                .expect("a request that is complete has an effect");
-            let before = after_steps(&places, &*program, step - 1);
-            let complete = after_steps(&places, &*program, step);
+            let bench = Bench::new(case);
+            for memory in bench.at_rest() {
+                let (step, before, complete) = bench.step_that_counts(&memory);
 
-            // The power fails in this step, whichever units it works on.
-            let hit = (0..before.len()).filter(|&at| before[at] != complete[at]);
-            let hit: Vec<Content> = hit.map(|_| Content::GARBAGE).collect();
-            let mut device = at_rest(&places, &*program);
-            let mut fate = ReadsLike {
-                memory: &before,
-                places: &places,
-                cut: Some((step, Cut::During(hit))),
-            };
-            assert_eq!(device.call(Call::Ask, &mut fate), End::PowerCut, "{case:?}");
+                // The power fails in this step, and the next boot finds nothing to do.
+                let mut device = bench.device(&memory);
+                let mut fate = ReadsLike {
+                    memory: &before,
+                    places: &bench.places,
+                    in_step: Some(step),
+                    after_step: None,
+                };
+                assert_eq!(device.call(Call::Ask, &mut fate), End::PowerCut);
+                fate.in_step = None;
+                let end = device.call(Call::Boot, &mut fate);
+                assert_eq!(end, End::Returned(Reply::NothingToDo), "{case:?}");
 
-            // The next boot finds nothing to do, and the application begins to write a new image.
-            let end = device.call(Call::Boot, &mut fate);
-            assert_eq!(end, End::Returned(Reply::NothingToDo), "{case:?}");
-            let units = case.units as usize;
-            let begin = places.index_of(Sector::B(0)) * units;
-            device.memory[begin..begin + units].fill(Unit::programmed(Content::GARBAGE));
+                // The application begins to write a new image.
+                let units = case.units as usize;
+                let begin = |sector| bench.places.index_of(sector) * units;
+                let garbage = Unit::programmed(Content::GARBAGE);
+                device.memory[begin(Sector::B(0))..][..units].fill(garbage);
 
-            // The boot after that swaps, and the device starts what there is of the new image.
-            let mut fate = ReadsLike {
-                memory: &complete,
-                places: &places,
-                cut: None,
-            };
-            let end = device.call(Call::Boot, &mut fate);
-            assert_eq!(end, End::Returned(Reply::Swapped), "{case:?}");
-            let slot_a = |i| &device.memory[places.index_of(Sector::A(i)) * units..][..units];
-            let new = [Unit::programmed(Content::GARBAGE)].repeat(units);
-            assert_eq!(slot_a(0), new, "{case:?}");
-            let rest_of_the_old_one = &complete[places.index_of(Sector::B(1)) * units..][..units];
-            assert_eq!(slot_a(1), rest_of_the_old_one, "{case:?}");
+                // The boot after that swaps, and the device starts what there is of the new image.
+                fate.memory = &complete;
+                let end = device.call(Call::Boot, &mut fate);
+                assert_eq!(end, End::Returned(Reply::Swapped), "{case:?}");
+                let slot_a = |i| &device.memory[begin(Sector::A(i))..][..units];
+                assert_eq!(slot_a(0), vec![garbage; units], "{case:?}");
+                let rest_of_the_old_one = &complete[begin(Sector::B(1))..][..units];
+                assert_eq!(slot_a(1), rest_of_the_old_one, "{case:?}");
+            }
         }
     }
 }

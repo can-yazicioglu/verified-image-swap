@@ -139,7 +139,7 @@ impl Places {
         self.used_units[index]
     }
 
-    /// The flash before `format`: the two images, garbage everywhere else, every unit started.
+    /// The flash before `format`: the two images, garbage everywhere else. No unit takes anything.
     pub fn at_the_start(&self) -> Vec<Unit> {
         let mut memory = Vec::new();
         for &sector in &self.sectors {

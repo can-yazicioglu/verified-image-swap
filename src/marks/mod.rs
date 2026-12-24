@@ -33,7 +33,7 @@ pub trait Marks<const W: usize>: Sized {
     /// The contracts under which this layout is proved.
     spec fn holds_under(&self, contract: Contract) -> bool;
 
-    /// The marks are in a state that this layout can leave behind, with or without a cut.
+    /// What this layout needs of its marks, and what it leaves behind, with or without a cut.
     spec fn legible(&self, m: Memory<W>) -> bool;
 
     /// The job that is due, as the marks say it. `None`: there is none. `Some(k)`: `k` steps of it are

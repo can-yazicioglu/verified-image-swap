@@ -57,7 +57,8 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             self.slots.owns(s) ==> m[s].len() == self.units && !self.marks.sectors().contains(s)
     }
 
-    /// Every state that a cut can leave behind. This is the crash invariant.
+    /// What every boot and every request needs, and what every cut leaves behind. This is the crash
+    /// invariant.
     pub open spec fn recoverable(&self, m: Memory<W>) -> bool {
         self.fits(m) && self.marks.legible(m)
     }
@@ -152,7 +153,8 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
         assert(self.elsewhere(after) =~= self.elsewhere(before));
     }
 
-    /// `None` if and only if sectors overlap or do not exist, or are too small for the marks.
+    /// `None` exactly if `fits` does not hold, for example because sectors overlap or do not exist, or
+    /// because the marks have no room.
     fn checked<F: Flash<W>>(flash: &F, slots: Slots, marks: M) -> (r: Option<Self>)
         requires
             marks.steps() == slots.steps(),
@@ -216,9 +218,9 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
         }
     }
 
-    /// Prepares the marks before the first use. Repeat this until it returns without an error. The
+    /// Prepares the marks before the first boot. Repeat this until it returns without an error. The
     /// device cannot tell afterwards whether it was cut, and a boot would take what is left for marks.
-    /// Never call it while a swap is due. The swap would be forgotten, perhaps half-way.
+    /// So never call it again later. A swap that is due would be forgotten as well, perhaps half-way.
     pub fn format<F: Flash<W>>(&self, flash: &mut F) -> (r: Result<(), F::Error>)
         requires
             old(flash).run().on,

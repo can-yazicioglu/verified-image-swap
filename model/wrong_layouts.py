@@ -35,6 +35,16 @@ class FlagAlwaysErased(FlagAndMarks):
         flash.program("F", 0, ZEROS)
 
 
+class FlagErasedOnlyWhenSet(FlagAndMarks):
+    """L1 with a request that leaves F alone when it is not set. A cut erase can have hit it."""
+
+    def request(self, flash: Flash) -> None:
+        if flash.read("F", 0) != ONES:
+            flash.erase("F")
+        flash.erase("M")
+        flash.program("F", 0, ZEROS)
+
+
 class LastMarkCounts(FlagAndMarks):
     """L1 with a load() that takes the last mark that is set, whatever stands before it."""
 

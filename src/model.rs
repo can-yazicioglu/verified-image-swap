@@ -14,13 +14,15 @@ verus! {
 pub enum Past {
     /// Nothing.
     Erased,
-    /// It was programmed, and the last program step got through.
+    /// A program step on it got through.
     Programmed,
-    /// The last step on it was cut, an erase or a program step.
-    Cut,
+    /// A program step on it was cut.
+    CutInProgram,
+    /// The erase of its sector was cut.
+    CutInErase,
 }
 
-/// One write unit of `W` bytes, the smallest amount that can be programmed.
+/// One write unit of `W` bytes, which is what one program step writes.
 pub struct Unit<const W: usize> {
     /// What a read returns.
     pub data: [u8; W],
@@ -42,11 +44,12 @@ pub open spec fn is_zeros<const W: usize>(data: [u8; W]) -> bool {
 
 /// What a flash part promises about a second program step on the same unit.
 ///
-/// Common to both: a unit can be programmed once after an erase, and whatever a cut leaves behind
-/// reads the same every time until the next erase or program step.
+/// Common to both: a unit can be programmed once after an erase, whatever a cut leaves behind reads the
+/// same every time until the next erase or program step, and a cut changes nothing else.
 pub enum Contract {
-    /// C1. A unit that a cut has hit can be set to all zeros if it still reads as erased. Nothing is
-    /// said about zeros over a unit that was programmed with ones.
+    /// C1. A unit in which a program step was cut can be set to all zeros if it still reads as erased.
+    /// Nothing is said about zeros after an erase that was cut, or over a unit that was programmed with
+    /// ones.
     ZeroRetry,
     /// C2. There is no second attempt, not even with zeros.
     OneAttempt,
@@ -56,7 +59,7 @@ impl Contract {
     /// Whether the code may start to program `data` into `unit`.
     pub open spec fn allows<const W: usize>(self, unit: Unit<W>, data: [u8; W]) -> bool {
         ||| unit.past is Erased
-        ||| self is ZeroRetry && unit.past is Cut && is_ones(unit.data) && is_zeros(data)
+        ||| self is ZeroRetry && unit.past is CutInProgram && is_ones(unit.data) && is_zeros(data)
     }
 }
 
@@ -94,7 +97,7 @@ pub open spec fn erased<const W: usize>(before: Memory<W>, s: int, after: Memory
 /// ones, the old data, or data that nobody has ever written.
 pub open spec fn cut_in_erase<const W: usize>(before: Memory<W>, s: int, after: Memory<W>) -> bool {
     &&& only_sector_changed(before, after, s)
-    &&& forall|u: int| 0 <= u < after[s].len() ==> (#[trigger] after[s][u]).past is Cut
+    &&& forall|u: int| 0 <= u < after[s].len() ==> (#[trigger] after[s][u]).past is CutInErase
 }
 
 /// The program step on unit `u` of sector `s` is complete.
@@ -118,7 +121,7 @@ pub open spec fn cut_in_program<const W: usize>(
     after: Memory<W>,
 ) -> bool {
     &&& only_unit_changed(before, after, s, u)
-    &&& after[s][u].past is Cut
+    &&& after[s][u].past is CutInProgram
 }
 
 /// What the proofs keep track of beside the contents of the flash.

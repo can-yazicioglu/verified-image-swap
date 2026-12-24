@@ -58,40 +58,46 @@ impl Marks<4> for NoFlag {
     }
 }
 
-/// L1 where a request always erases the flag, also when it is not set.
-struct AlwaysErasesFlag(FlagAndMarks);
+/// L1 with a request that never erases the flag after the marks. Before them it does so always, or only
+/// if the flag is set.
+struct ErasesFlagFirst {
+    l1: FlagAndMarks,
+    always: bool,
+}
 
-impl Marks<4> for AlwaysErasesFlag {
+impl Marks<4> for ErasesFlagFirst {
     type Pen = ();
 
     fn fits_in(&self, sectors: u32, units: u32) -> bool {
-        Marks::<4>::fits_in(&self.0, sectors, units)
+        Marks::<4>::fits_in(&self.l1, sectors, units)
     }
 
     fn avoid(&self, first: u32, len: u32) -> bool {
-        Marks::<4>::avoid(&self.0, first, len)
+        Marks::<4>::avoid(&self.l1, first, len)
     }
 
     fn format<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
-        self.0.format(flash)
+        self.l1.format(flash)
     }
 
     fn load<F: Flash<4>>(&self, flash: &mut F) -> Result<Option<u32>, F::Error> {
-        self.0.load(flash)
+        self.l1.load(flash)
     }
 
     fn request<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
-        flash.erase(self.0.flag)?;
-        flash.erase(self.0.marks)?;
-        flash.program(self.0.flag, 0, &ZEROS)
+        if self.always || flash.read(self.l1.flag, 0)? != ONES {
+            flash.erase(self.l1.flag)?;
+        }
+        flash.erase(self.l1.marks)?;
+        flash.program(self.l1.flag, 0, &ZEROS)
     }
 
     fn resume<F: Flash<4>>(&self, flash: &mut F, done: u32) -> Result<(), F::Error> {
-        self.0.resume(flash, done)
+        self.l1.resume(flash, done)
     }
 
     fn advance<F: Flash<4>>(&self, flash: &mut F, pen: (), done: u32) -> Result<(), F::Error> {
-        self.0.advance(flash, pen, done)
+        self.l1.advance(flash, pen, done)
     }
 }
 
@@ -360,18 +366,33 @@ fn marks_without_a_flag_lose_an_image() {
     }
 }
 
+fn erases_flag_first(case: Case, always: bool) -> Findings {
+    search(case, |places| ErasesFlagFirst {
+        l1: FlagAndMarks {
+            marks: places.number_of(Sector::M),
+            flag: places.number_of(Sector::F),
+            steps: case.steps(),
+        },
+        always,
+    })
+}
+
 #[test]
 fn a_flag_that_is_erased_too_early_loses_an_image() {
     for case in cases(Layout::L1, Contract::C1) {
-        let findings = search(case, |places| {
-            AlwaysErasesFlag(FlagAndMarks {
-                marks: places.number_of(Sector::M),
-                flag: places.number_of(Sector::F),
-                steps: case.steps(),
-            })
-        });
         // The first cut spoils the marks, the second one the flag.
+        let findings = erases_flag_first(case, true);
         assert_eq!(cuts(&findings), [Some(2), Some(2), Some(2)], "{case:?}");
+    }
+}
+
+/// If the flag is not set, a cut in its last erase may have left it as it is. C1 says nothing about
+/// zeros there.
+#[test]
+fn a_flag_that_is_not_erased_after_the_marks_loses_a_request() {
+    for case in Case::of_size(Layout::L1, Contract::C1, 1) {
+        let findings = erases_flag_first(case, false);
+        assert_eq!(cuts(&findings), [Some(1), Some(1), None], "{case:?}");
     }
 }
 

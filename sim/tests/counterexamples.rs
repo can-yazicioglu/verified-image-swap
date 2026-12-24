@@ -390,13 +390,14 @@ fn a_run_with_large_sectors_comes_true() {
         ask returns ASKED\n\
         power on\n\
         boot returns SWAPPED\n\
-        ask is cut during step 3, program F[0] ZEROS, leaves ONES\n\
+        ask returns ASKED\n\
         power on\n\
-        boot returns NOTHING_TO_DO\n\
-        ask starts step 2, program F[0] ZEROS, not allowed\n";
+        boot is cut during step 65538, program M[0] ZEROS, leaves ONES\n\
+        power on\n\
+        boot starts step 65538, program M[0] ZEROS, not allowed\n";
     assert_eq!(
         replay(&WrittenRun::parse(text).unwrap()).map(|power_ons| power_ons.len()),
-        Ok(3)
+        Ok(4)
     );
 }
 

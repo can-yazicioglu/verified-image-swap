@@ -116,6 +116,7 @@ fn play(device: &mut Device, call: Call, lines: &[Line], due: Due) -> Result<Pla
     let mut script = Lines {
         open: lines.iter().collect(),
         error: None,
+        complete: None,
     };
     let end = device.call(call, &mut script);
     if let End::Returned(reply) = &end {
@@ -210,6 +211,8 @@ struct Lines<'l> {
     open: Vec<&'l Line>,
     /// The first thing that is not as the file says.
     error: Option<String>,
+    /// The step that is complete when the power fails.
+    complete: Option<u32>,
 }
 
 impl Lines<'_> {
@@ -241,10 +244,12 @@ impl Fate for Lines<'_> {
             // Nothing is worth looking at any more.
             return Some(Cut::Before);
         }
-        self.take(|line| match line {
+        let cut = self.take(|line| match line {
             Line::IsCut(_, s, _, cut) if *s == step => Some(cut.clone()),
             _ => None,
-        })
+        });
+        self.complete = (cut == Some(Cut::After)).then_some(step);
+        cut
     }
 
     fn shaky_read(&mut self, read: u32, sector: Sector, unit: u32, left: Content) -> Content {
@@ -267,6 +272,11 @@ impl Fate for Lines<'_> {
     }
 
     fn forbidden(&mut self, step: u32, op: Op, _old: Content) -> Option<Content> {
+        if self.complete == Some(step) {
+            self.fail(format!(
+                "step {step}, {op}, is not allowed, so it is never complete"
+            ));
+        }
         let answer = self.take(|line| match line {
             Line::GoesOn(_, s, _, left) if *s == step => Some(Some(*left)),
             Line::Starts(_, s, _) if *s == step => Some(None),

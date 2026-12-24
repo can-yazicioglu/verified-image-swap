@@ -17,8 +17,8 @@ const FILES: [(Layout, Contract, Failure, &str); 6] = [
         Layout::L1,
         Contract::C2,
         Failure::ForbiddenStep,
-        "One power cut hits the program step that sets the flag. The flag still reads as erased, \
-         so the next request programs it again. This flash allows only one attempt.",
+        "One power cut hits the first mark, and it still reads as erased. So the next boot makes \
+         the first copy again and programs this mark again. This flash allows only one attempt.",
     ),
     (
         Layout::L1,
@@ -33,9 +33,9 @@ const FILES: [(Layout, Contract, Failure, &str); 6] = [
         Layout::L1,
         Contract::C3,
         Failure::ForbiddenStep,
-        "One power cut hits the program step that sets the flag. From then on the flag can read \
-         differently every time. A request finds it set, and a moment later it reads as erased. \
-         So the library programs it without an erase.",
+        "One power cut hits the first mark. At the next power-on it reads as erased. So the boot \
+         makes the first copy again and programs this mark again. This flash allows only one \
+         attempt.",
     ),
     (
         Layout::L1,

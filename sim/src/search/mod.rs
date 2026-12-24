@@ -564,7 +564,7 @@ impl<'a> Search<'a> {
             units.all(|(unit, (known, held))| {
                 let content = torn::one_name(self.places, sector, unit, held.content);
                 // What a shaky unit holds means nothing.
-                (known.started, known.shaky) == (held.started, held.shaky)
+                (known.takes, known.shaky) == (held.takes, held.shaky)
                     && (known.content == content || held.shaky)
             })
         })
@@ -607,7 +607,7 @@ mod tests {
                     without.shortest_run(Failure::ForbiddenStep),
                     Some(run.clone())
                 );
-                assert_eq!(replay(&run).map(|power_ons| power_ons.len()), Ok(2));
+                assert_eq!(replay(&run).map(|power_ons| power_ons.len()), Ok(3));
             }
         }
     }

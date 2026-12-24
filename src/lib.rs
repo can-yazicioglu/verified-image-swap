@@ -6,8 +6,8 @@
 //!
 //! 1. Implement [`Flash`] for the driver.
 //! 2. Choose a layout and its sectors, for example with [`Swap::with_two_logs`].
-//! 3. Call [`Swap::format`] once before the first use, [`Swap::boot`] at every power-on, and
-//!    [`Swap::request`] when a new image waits in slot B.
+//! 3. Call [`Swap::format`] before the first boot until it gets through, [`Swap::boot`] at every
+//!    power-on, and [`Swap::request`] when a new image waits in slot B.
 #![no_std]
 #![forbid(unsafe_code)]
 

@@ -125,8 +125,8 @@ def writes_twice(swap: Swap) -> bool:
     """Whether some call can program a unit that it has not erased before.
 
     The calls are recorded on marks that can read as anything, so no call is left
-    out. When the answer is no, every program step goes to a unit that is not
-    started, and no contract is ever broken, after any number of cuts.
+    out. When the answer is no, every program step goes to a unit that takes
+    anything, and no contract is ever broken, after any number of cuts.
     """
     cell = Cell(swap, CONTRACTS["C3"])
     unknown = cell.table.number(filled(SHAKY, swap.units))

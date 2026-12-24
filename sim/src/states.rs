@@ -3,7 +3,7 @@
 //! A power-on state is the whole flash. Few different sectors occur in one search, so each of them
 //! is stored once and gets a number. A state is the list of these numbers. What a step makes of a
 //! sector is worked out once and then looked up.
-use crate::content::{Content, Unit};
+use crate::content::{Content, Takes, Unit};
 use crate::flash::Op;
 use crate::places::Places;
 use crate::torn;
@@ -137,7 +137,7 @@ impl<'a> Sectors<'a> {
             Op::Program(sector, unit, written) => {
                 let mut units = self.units(before).to_vec();
                 let at = unit as usize;
-                let allowed = places.case.contract.allows(units[at], written);
+                let allowed = units[at].allows(written);
                 let mut with = |changed| {
                     units[at] = changed;
                     self.store(&units)
@@ -147,7 +147,7 @@ impl<'a> Sectors<'a> {
                     if_cut: torn.into_iter().map(&mut with).collect(),
                     if_completed: with(match allowed {
                         true => Unit::programmed(torn::one_name(places, sector, unit, written)),
-                        false => torn::damaged(places, sector, unit, left),
+                        false => torn::damaged(places, sector, unit, left, Takes::Nothing),
                     }),
                 }
             }

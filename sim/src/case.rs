@@ -1,5 +1,5 @@
 //! A case: a layout of the marks, a contract of the flash, and a size.
-use crate::content::{Content, Unit};
+use crate::content::{Content, Takes};
 use std::str::FromStr;
 
 /// The three ways to keep the progress marks.
@@ -17,10 +17,10 @@ impl Layout {
     pub const ALL: [Layout; 3] = [Layout::L1, Layout::L2, Layout::L3];
 }
 
-/// What the flash promises about a unit on which a program step was started before.
+/// What the flash promises about a unit that was programmed before or that a cut has hit.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Contract {
-    /// If a cut has hit it and it still reads ONES, it can be programmed to ZEROS.
+    /// If a program step on it was cut and it still reads ONES, it can be programmed to ZEROS.
     C1,
     /// There is no second program step before the next erase.
     C2,
@@ -31,12 +31,12 @@ pub enum Contract {
 impl Contract {
     pub const ALL: [Contract; 3] = [Contract::C1, Contract::C2, Contract::C3];
 
-    /// Whether the library may start to program `written` into this unit. Nobody programs ONES into a
-    /// mark, so a mark that was started and reads ONES is one that a cut has hit.
-    pub fn allows(self, unit: Unit, written: Content) -> bool {
-        let retry =
-            self == Contract::C1 && unit.content == Content::ONES && written == Content::ZEROS;
-        !unit.started || retry
+    /// What a unit still takes before the next erase if a program step on it was cut and it holds this.
+    pub fn takes_after_a_cut(self, content: Content) -> Takes {
+        match self == Contract::C1 && content == Content::ONES {
+            true => Takes::Zeros,
+            false => Takes::Nothing,
+        }
     }
 
     /// Whether a unit that was cut reads the same every time.
