@@ -101,6 +101,13 @@ pub enum Fault {
     Panic(String),
 }
 
+impl Fault {
+    /// Whether this is wrong on any flash, whatever its contract is.
+    pub fn is_always_wrong(&self) -> bool {
+        !matches!(self, Fault::WorkWhileIdle | Fault::RequestRefused)
+    }
+}
+
 impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {

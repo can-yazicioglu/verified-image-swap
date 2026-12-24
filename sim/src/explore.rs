@@ -52,7 +52,7 @@ impl Outcome {
     }
 
     pub fn is_as_expected(&self) -> bool {
-        self.findings.holds() == self.case.should_hold()
+        self.findings.holds() == self.case.should_hold() && !self.findings.has_misbehaved()
     }
 
     fn verdict(&self) -> &'static str {
@@ -73,11 +73,12 @@ impl Outcome {
         Some(distance.cuts.into())
     }
 
-    /// A failure of another kind, if there is no other reason why the case is broken.
+    /// A failure of another kind, if there is no other reason why the case is broken, or if it is wrong
+    /// on any flash.
     fn other_failure(&self) -> Option<String> {
         let (distance, fault) = self.findings.fault.as_ref()?;
-        let is_the_reason = self.findings.failures.is_empty();
-        is_the_reason.then(|| match distance.cuts {
+        let counts = self.findings.failures.is_empty() || fault.is_always_wrong();
+        counts.then(|| match distance.cuts {
             0 => format!("{fault}, without a cut"),
             1 => format!("{fault}, after 1 cut"),
             cuts => format!("{fault}, after {cuts} cuts"),
@@ -107,7 +108,7 @@ impl Outcome {
             row.push_str(&format!("\n    {other}"));
         }
         if !self.is_as_expected() {
-            row.push_str("\n    THIS IS NOT WHAT THE PROOFS SAY.");
+            row.push_str("\n    THIS IS NOT AS EXPECTED.");
         }
         row
     }
@@ -197,8 +198,12 @@ pub fn summary(outcomes: &[Outcome]) -> String {
         .filter(|outcome| !outcome.is_as_expected())
         .count()
     {
-        0 => text.push_str("\nThese are the verdicts of the proofs, which `make verify` checks.\n"),
-        wrong => text.push_str(&format!("\n{wrong} cases are not as the proofs say.\n")),
+        0 => text.push_str(
+            "\n\
+            What holds is proved as well, see `make verify`. For each one that is broken\n\
+            there is a run in counterexamples/, and `make demo` tells one of them.\n",
+        ),
+        wrong => text.push_str(&format!("\n{wrong} cases are not as expected.\n")),
     }
     if let Some(run) = outcomes
         .iter()

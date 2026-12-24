@@ -38,13 +38,20 @@ pub struct Findings {
     /// missing cannot happen.
     pub failures: BTreeMap<Failure, Distance>,
     pub is_complete: bool,
-    /// The first failure of any other kind.
+    /// The first failure of any other kind. One that is wrong on any flash comes before the others.
     pub fault: Option<(Distance, Fault)>,
 }
 
 impl Findings {
     pub fn holds(&self) -> bool {
         self.failures.is_empty() && self.fault.is_none()
+    }
+
+    /// Whether the library has done something that is wrong on any flash.
+    pub fn has_misbehaved(&self) -> bool {
+        self.fault
+            .as_ref()
+            .is_some_and(|(_, fault)| fault.is_always_wrong())
     }
 }
 
@@ -414,7 +421,11 @@ impl<'a> Search<'a> {
     fn note_fault(&mut self, fault: Fault, more_cuts: u32) {
         let mut distance = self.nodes[self.now as usize].distance;
         distance.cuts += more_cuts;
-        self.findings.fault.get_or_insert((distance, fault));
+        if self.findings.fault.is_none()
+            || fault.is_always_wrong() && !self.findings.has_misbehaved()
+        {
+            self.findings.fault = Some((distance, fault));
+        }
     }
 
     /// Whether something new about the images can still be found out from this state.
