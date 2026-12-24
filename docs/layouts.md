@@ -87,11 +87,5 @@ The theorem `one_update` in [`src/theorems.rs`](../src/theorems.rs) proves an up
 sum, with any number of cuts. The bound is a little higher than this table, since it charges every
 cut the most expensive operation it could have hit.
 
-Under C2 an erase in every boot cannot be avoided by code that decides from its marks alone. If its
-first operation on the marks was a program step, a cut could leave that unit looking untouched. The
-next boot would see the same marks and start with the same step, which C2 no longer allows. This is
-`first_op_has_to_be_an_erase` in [`src/limits/first_op.rs`](../src/limits/first_op.rs). It is not
-known here whether one erase for each boot is enough, or whether L3 with its two is the best.
-
 L3 is not presented as a new idea. Two banks that take turns are a common way to store records, and
 the MCUboot project is discussing one for its own swap status [18].

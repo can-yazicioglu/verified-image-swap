@@ -13,16 +13,6 @@ SOURCE = Path(__file__).resolve().parent.parent / "src"
 # Whole files, and single items with the words that follow the mark.
 EXPECTED = {
     "flash.rs": ["all of it"],
-    "limits/any_code.rs": ["all of it"],
-    "limits/first_op.rs": [
-        "pub open spec fn contents",
-        "pub enum FirstOp",
-        "the head of pub proof fn first_op_has_to_be_an_erase",
-    ],
-    "limits/steady_reads.rs": [
-        "the head of pub proof fn unsteady_reads_defeat_all_code",
-        "the head of pub proof fn steady_reads_are_enough",
-    ],
     "model.rs": ["all of it"],
     "slots.rs": ["pub struct Slots"],
     "theorems.rs": [

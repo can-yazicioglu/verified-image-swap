@@ -51,33 +51,6 @@ The marks are proved separately. The trait `Marks` in [`src/marks/mod.rs`](../sr
 what the swap needs from them: a mark that is cut says `k` or `k + 1` steps, nothing else. Each layout
 is proved to keep this under its contract.
 
-## Why no code can do without steady reads
-
-This is `unsteady_reads_defeat_all_code` in
-[`src/limits/steady_reads.rs`](../src/limits/steady_reads.rs). It covers all code that decides from its
-marks alone: any number of units, any encoding, any order of repairs.
-
-Look at the moment when one step is complete and the next one has not begun. The marks have to change
-from "this step is due" to "the next one is due". Until the next step begins, both readings do no harm.
-After that the first one is fatal.
-
-Among all situations that cuts can lead to at that moment, and in which the marks can still be read
-as "this step is due", take one with the fewest steady units, and call these units the core. Now watch
-any boot that reads the values of the core.
-
-1. If it touches the core, cut it there. Fewer units of the core are steady than before, and besides
-   them only what this boot has written.
-2. If it does not touch the core before it begins the next step, cut it in that step. The core is
-   steady, but the core still allows the old reading. So something that this boot has written must
-   be steady and forbid it.
-
-In both cases the units outside the core have to carry the whole burden, and the shaky ones among them
-can show anything. So the same argument applies to them, with fewer units than before. In the end no
-unit is left, and the marks can be read as "this step is due" although the next one has begun.
-
-`steady_reads_are_enough` uses the same definitions with one word changed, `true` for `steady`. With
-steady reads three units are enough.
-
 ## What has to be trusted
 
 Verus proves that the code fits the definitions. Whether the definitions say the right thing is for
@@ -87,13 +60,10 @@ the reader to judge. These are the parts to read.
   can leave behind, and what it means that two images have changed places.
 - The two theorems in [`src/theorems.rs`](../src/theorems.rs), heads and stories, and `Slots` in
   [`src/slots.rs`](../src/slots.rs).
-- [`src/limits/any_code.rs`](../src/limits/any_code.rs) and the head of the theorem in
-  [`src/limits/first_op.rs`](../src/limits/first_op.rs), for the two results about all code.
 
 They are marked with `#[verus::trusted]`, and Verus refuses a trusted part that depends on anything
-else in the crate. Two modules test the definitions: `src/witness.rs` proves that a flash with all these
-properties exists, applies the theorem to it, and shows that a cut can do its worst. The theorems about
-all code would fail if the model of a cut was too kind.
+else in the crate. The module `src/witness.rs` tests the definitions: it proves that a flash with all
+these properties exists, applies the theorem to it, and shows that a cut can do its worst.
 
 Also trusted are Verus with its solver Z3, the Rust compiler, and the driver behind the trait `Flash`.
 Nothing else is assumed: the proofs run with `--no-cheating`, which refuses `assume`, `admit` and

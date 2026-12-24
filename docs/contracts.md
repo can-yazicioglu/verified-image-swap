@@ -29,9 +29,7 @@ sector it was working on, and the run is over. In the code this is `erased`, `cu
 
 C1 promises the most and C3 the least. C1 and C2 are the two cases of `Contract` in `src/model.rs`.
 Nobody can see from the content whether a unit has had its attempt, so the model keeps a flag for
-each unit that the code cannot read. C3 needs no code of its own here, because the theorem about it
-covers all code at once. Its definitions are in
-[`src/limits/any_code.rs`](../src/limits/any_code.rs).
+each unit that the code cannot read. Nothing is proved about C3.
 
 C1 asks for less than one might expect. It says nothing about zeros over a unit that reads as
 anything but erased, because the textbook layout does not need that.
