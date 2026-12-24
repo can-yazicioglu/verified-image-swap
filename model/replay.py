@@ -10,7 +10,17 @@ import re
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from .flash import CONTRACTS, GARBAGE, ONES, SHAKY, Content, Contract, Unit, image_sector
+from .flash import (
+    CONTRACTS,
+    GARBAGE,
+    ONES,
+    SHAKY,
+    ZEROS,
+    Content,
+    Contract,
+    Unit,
+    image_sector,
+)
 from .graph import EXCHANGED, FORBIDDEN, LOST, ORDER
 from .layouts import ASKED, LAYOUTS, NOTHING_TO_DO, SWAPPED, Swap
 
@@ -37,10 +47,11 @@ class Line(NamedTuple):
     contents: Sequence[Content] = ()
 
 
-NAME = r"\w+(?:\[\d+\])?"
-CONTENT = r"(?:ONES|ZEROS|GARBAGE|\d+|[XY]\[\d+\]\[\d+\])"
+NUMBER = r"(?:0|[1-9][0-9]*)"
+NAME = rf"\w+(?:\[{NUMBER}\])?"
+CONTENT = rf"(?:ONES|ZEROS|GARBAGE|{NUMBER}|[XY]\[{NUMBER}\]\[{NUMBER}\])"
 CALL = r"(?P<call>boot|ask)"
-STEP = rf"step (?P<number>\d+), (?P<what>erase {NAME}|program {NAME}\[\d+\] {CONTENT})"
+STEP = rf"step (?P<number>{NUMBER}), (?P<what>erase {NAME}|program {NAME}\[{NUMBER}\] {CONTENT})"
 LEAVES = rf"leaves (?P<contents>{CONTENT}(?: {CONTENT})*)"
 PATTERNS = {
     "returns": rf"{CALL} returns (?P<what>\w+)",
@@ -49,7 +60,7 @@ PATTERNS = {
     "after": rf"{CALL} is cut after {STEP}",
     "starts": rf"{CALL} starts {STEP}, not allowed",
     "goes on": rf"{CALL} goes on after {STEP}, not allowed, {LEAVES}",
-    "read": rf"read (?P<number>\d+) of {CALL}, (?P<what>\S+), shows (?P<contents>{CONTENT})",
+    "read": rf"read (?P<number>{NUMBER}) of {CALL}, (?P<what>\S+), shows (?P<contents>{CONTENT})",
 }
 
 
@@ -59,7 +70,7 @@ def read_line(text: str) -> Line:
         if match:
             found = match.groupdict(default="")
             words = found.get("contents", "").split()
-            contents = [int(word) if word.isdigit() else word for word in words]
+            contents = [int(word) if re.fullmatch(NUMBER, word) else word for word in words]
             number = int(found.get("number", 0))
             return Line(kind, found["call"], found["what"], number, contents)
     raise Mismatch(f"this line is not in the format: {text}")
@@ -72,10 +83,12 @@ def read_run(lines: Sequence[str]) -> tuple[dict[str, str], list[list[Line]]]:
     for text in (line.strip() for line in lines):
         if not text or text.startswith("#"):
             continue
+        expect("lost" not in header, "nothing can follow the line that begins with lost")
         if text == "power on":
             blocks.append([])
         elif not blocks or text.startswith("lost "):
             key, _, value = text.partition(" ")
+            expect(key not in header, f"there are two lines that begin with {key}")
             header[key] = value
         else:
             blocks[-1].append(read_line(text))
@@ -84,7 +97,9 @@ def read_run(lines: Sequence[str]) -> tuple[dict[str, str], list[list[Line]]]:
     expect(set(header) == keys, f"the file needs {', '.join(sorted(keys))} and nothing else")
     expect(header["layout"] in LAYOUTS, f"there is no layout {header['layout']}")
     expect(header["contract"] in CONTRACTS, f"there is no contract {header['contract']}")
-    expect(header["n"].isdigit() and header["U"].isdigit(), "n and U must be numbers")
+    are_numbers = all(re.fullmatch(NUMBER, header[key]) for key in ("n", "U"))
+    expect(are_numbers, "n and U must be numbers")
+    expect(int(header["n"]) <= 60 and int(header["U"]) <= 65536, "n or U is too large")
     return header, blocks
 
 
@@ -104,17 +119,38 @@ class ScriptedFlash:
 
     def __init__(self, swap: Swap, contract: Contract) -> None:
         self.contract = contract
+        self.largest_number = 3 * swap.n
         slots = [f"{slot}[{i}]" for slot in "AB" for i in range(swap.n)]
         names = [*slots, "T", *swap.marks()]
         self.sectors = {name: [Unit(GARBAGE, True)] * swap.units for name in names}
+        self.numbers = {
+            (name, unit)
+            for name, contents in swap.marks().items()
+            for unit, listed in enumerate(contents)
+            if any(isinstance(content, int) for content in listed)
+        }
         self.told: list[str] = []
         self.begin([])
 
     def begin(self, lines: Sequence[Line]) -> None:
-        """A new call. Its steps and its reads are counted from 1."""
-        self.shown = {line.number: line for line in lines if line.kind == "read"}
-        self.script = [line for line in lines if line.kind != "read"]
+        """A new call. Its steps and its reads are counted from 1. The lines have to
+        stand in the order in which they come true."""
+        self.script = list(lines)
         self.steps = self.reads = 0
+
+    def next_line(self, kinds: Sequence[str], number: int) -> Line | None:
+        """Take out the next line if it is about this step or this read."""
+        if self.script and self.script[0].kind in kinds and self.script[0].number == number:
+            return self.script.pop(0)
+        return None
+
+    def check_names(self, sector: str, units: Sequence[int], contents: Sequence[Content]) -> None:
+        """Zeros are written as 0 in a unit that holds a number, and as ZEROS elsewhere. A number
+        is never larger than the number of steps."""
+        for unit, content in zip(units, contents, strict=True):
+            other = ZEROS if (sector, unit) in self.numbers else 0
+            is_too_large = isinstance(content, int) and content > self.largest_number
+            expect(content != other and not is_too_large, f"{sector}[{unit}] cannot hold {content}")
 
     def read(self, sector: str, unit: int) -> Content:
         self.reads += 1
@@ -122,8 +158,9 @@ class ScriptedFlash:
         if content != SHAKY:
             return content
         place = f"{sector}[{unit}]"
-        line = self.shown.pop(self.reads, Line("", "", ""))
+        line = self.next_line(["read"], self.reads) or Line("", "", "")
         expect(line.what == place, f"the file does not say what read {self.reads}, {place}, shows")
+        self.check_names(sector, [unit], line.contents)
         self.told.append(f"    read {self.reads}, {place} is shaky and shows {line.contents[0]}")
         return line.contents[0]
 
@@ -142,9 +179,8 @@ class ScriptedFlash:
         """Do a step, or let happen to it what the file says."""
         self.steps += 1
         self.told.append(f"    step {self.steps}, {what}{'' if is_allowed else ', not allowed'}")
-        line = Line("done", "", what)
-        if self.script and self.script[0].number == self.steps:
-            line = self.script.pop(0)
+        kinds = "before", "during", "after", "starts", "goes on"
+        line = self.next_line(kinds, self.steps) or Line("done", "", what)
         expect(line.what == what, f"step {self.steps} is {what}")
         if is_allowed:
             expect(line.kind not in ("starts", "goes on"), f"step {self.steps}, {what}, is allowed")
@@ -155,6 +191,7 @@ class ScriptedFlash:
         left = [after] * len(units)
         if line.kind in ("during", "goes on"):
             expect(len(line.contents) == len(units), "each unit needs one content")
+            self.check_names(sector, units, line.contents)
             is_shaky = self.contract.cut_units_are_shaky
             left = [Unit(SHAKY if is_shaky else content, True) for content in line.contents]
             self.told.append("      leaves " + " ".join(str(unit.content) for unit in left))
@@ -181,6 +218,7 @@ class Images:
         }
         for name, sector in self.complete["XY"].items():
             flash.sectors[name] = list(sector)
+        self.rest = "XY"  # the order in which they were when boot() returned the last time
         self.right = {"XY"}
 
     def order(self) -> str | None:
@@ -190,14 +228,16 @@ class Images:
                 return order
         return None
 
-    def after_boot(self) -> str:
-        """The failure when boot() has returned, or an empty text."""
+    def after_boot(self, result: str) -> str:
+        """The failure when boot() has returned this, or an empty text."""
+        if result == SWAPPED and len(self.right) == 2:
+            self.right = {EXCHANGED[self.rest]}  # so the request that was cut counts
         order = self.order()
         if order is None:
             return LOST
         if order not in self.right:
             return ORDER
-        self.right = {order}  # a request that was cut is settled now
+        self.rest, self.right = order, {order}  # a request that was cut is settled now
         return ""
 
     def is_wrong(self, name: str) -> bool:
@@ -230,6 +270,8 @@ def replay(lines: Sequence[str], told: list[str], swap: Swap | None = None) -> s
         told.append(f"power on, time {number}")
         calls = list(dict.fromkeys(line.call for line in block))
         expect(calls in (["boot"], ["boot", "ask"]), "every power-on needs boot(), then ask()")
+        in_turn = sorted(block, key=lambda line: calls.index(line.call))
+        expect(block == in_turn, "the lines of boot() come before those of ask()")
         end = ""
         for call in calls:
             expect(not end, "the file goes on after a cut or after the failure")
@@ -251,7 +293,7 @@ def repeat_call(
     """Run one call. Gives an empty text, "cut", or the failure at its end."""
     flash.begin(lines)
     flash.told.append(f"  {call}()")
-    before, end = images.order(), ""
+    end = ""
     if call == "ask":
         images.right = set(EXCHANGED)  # as long as the request can still be cut
     try:
@@ -259,14 +301,13 @@ def repeat_call(
         flash.told.append(f"  {call}() returns {result}")
         line = flash.script.pop(0) if flash.script else Line("", call, "")
         expect(line.kind == "returns" and line.what == result, f"{call}() returns {result}")
-        if result == ASKED and before:
-            images.right = {EXCHANGED[before]}
+        if result == ASKED:
+            images.right = {EXCHANGED[images.rest]}
         elif result in (NOTHING_TO_DO, SWAPPED):
-            end = images.after_boot()
+            end = images.after_boot(result)
     except PowerCut:
         end = "cut"
     except RunEnds:
         end = FORBIDDEN
-    expect(not flash.script, "the file goes on, but the call has ended")
-    expect(not flash.shown, "the file lists a read that is not of a shaky unit")
+    expect(not flash.script, "the file has a line more, and it does not come true")
     return end

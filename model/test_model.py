@@ -16,7 +16,18 @@ from . import __main__ as command_line
 from . import wrong_layouts as wrong
 from .calls import with_every_choice
 from .flash import CONTRACTS, GARBAGE, ONES, SHAKY, ZEROS, Content, PowerCuts, Unit
-from .graph import EVERY_KIND, FORBIDDEN, LOST, ORDER, POWER_ON, REFUSED, Cell, Event, Failure
+from .graph import (
+    EVERY_KIND,
+    FORBIDDEN,
+    LOST,
+    ORDER,
+    POWER_ON,
+    REFUSED,
+    UNTRUE,
+    Cell,
+    Event,
+    Failure,
+)
 from .layouts import LAYOUTS, SIZES, FlagAndMarks, RotatingRecords, Swap, TwoLogs
 from .replay import Images, Mismatch, ScriptedFlash, replay
 from .runs import write_run
@@ -157,6 +168,12 @@ class SearchTest(unittest.TestCase):
         failure, cuts, _ = explore(Cell(TwoLogs(1, 2), C3), frozenset({REFUSED}))
         self.assertEqual((failure and failure.kind, cuts), (REFUSED, 1))
 
+    def test_an_untrue_answer_is_a_failure(self) -> None:
+        for layout in (wrong.SaysSwapped, wrong.SaysNothing, wrong.WorksWhileIdle):
+            with self.subTest(layout=layout.__name__):
+                failure, cuts, _ = explore(Cell(layout(1, 3), C1), EVERY_KIND)
+                self.assertEqual((failure and failure.kind, cuts), (UNTRUE, 0))
+
     def test_groups_do_not_change_the_count(self) -> None:
         for swap in (FlagAndMarks(1, 3), RotatingRecords(1, 2), TwoLogs(1, 2)):
             nodes = explore(Cell(swap, C1, grouped=False), EVERY_KIND)[2]
@@ -186,6 +203,12 @@ class SearchTest(unittest.TestCase):
         # Under C1 a mark that still reads ONES may be written again.
         self.assertIsNone(explore(Cell(wrong.SameLogAgain(1, 2), C1), EVERY_KIND)[0])
 
+    def test_the_last_mark_does_not_save_l1(self) -> None:
+        for n in (1, 2):
+            swap = wrong.LastMarkCounts(n, 3 * n)
+            self.assertEqual(examine(swap, C1).verdict, "holds")
+            self.assertEqual(examine(swap, C2)[4:], ("broken", None, 1, 1, 2))
+
 
 def random_run(cell: Cell, choice: random.Random) -> Run:
     """Any way through the graph to a failure, with a cut at about every tenth step."""
@@ -209,7 +232,7 @@ class RunTest(unittest.TestCase):
         l1, l2, l3 = FlagAndMarks(1, 3), RotatingRecords(1, 1), TwoLogs(1, 2)
         for swap, contract in 25 * [(l1, C2), (l1, C3), (l2, C3), (l3, C3)]:
             run = random_run(Cell(swap, contract, carry_on=True, grouped=False), choice)
-            if run.failure.kind != REFUSED:  # section 7 has no file for this kind
+            if run.failure.kind not in (REFUSED, UNTRUE):  # section 7 has no file for them
                 lines = write_run(run)
                 self.assertTrue(replay(lines, []).startswith(run.failure.kind), lines)
                 written += lines
@@ -237,6 +260,8 @@ class RunTest(unittest.TestCase):
         changes = [
             ("leaves ONES", "leaves GARBAGE"),
             ("leaves ONES", "leaves ONES ONES"),
+            ("leaves ONES", "leaves 4"),
+            ("leaves ONES", "leaves 4294967295"),
             ("leaves ONES", "leaves"),
             ("leaves ONES\n", "leaves ONES\n  ask returns ALREADY_DUE\n"),
             ("is cut during step 5", "is cut during step 4"),
@@ -252,7 +277,13 @@ class RunTest(unittest.TestCase):
             ("contract C2", "contract C1"),
             ("contract C2", "contract C3"),
             ("layout L1", "layout L2"),
+            ("layout L1", "layout L2\nlayout L1"),
             ("U 3", "U 2"),
+            ("n 1", "n +1"),
+            ("n 1", "n 01"),
+            ("n 1", "n \N{ARABIC-INDIC DIGIT ONE}"),
+            ("n 1", "n \N{SUPERSCRIPT ONE}"),
+            ("step 5", "step 05"),
         ]
         for old, new in changes:
             with self.subTest(old=old, new=new):
@@ -289,7 +320,7 @@ class CommandTest(unittest.TestCase):
             results, runs = Path(name, "results.json"), Path(name, "runs")
             code, table = self.call("explore", "--quick", "--json", results, "--runs", runs)
             self.assertEqual(code, 0)
-            self.assertIn("L3      C2        1   4  holds             99,077", table)
+            self.assertIn("L3 under C2  1   4        99,077  holds       -     -     -", table)
             cases = json.loads(results.read_text(encoding="utf-8"))["cases"]
             self.assertEqual({tuple(case) for case in cases}, {Case._fields})
             files = sorted(runs.iterdir())

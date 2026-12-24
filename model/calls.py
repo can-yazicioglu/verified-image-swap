@@ -32,6 +32,7 @@ class Step(NamedTuple):
     place: int = 0
     unit: int = 0
     value: Any = None
+    after_steps: bool = False  # for a return: whether the call has done anything
 
 
 class Reads(NamedTuple):
@@ -174,7 +175,8 @@ class CallBook:
             ) -> Course:
                 recorder = Recorder(self, marks, choose, reads)
                 result = rest_of_call(recorder, steps_done)
-                steps = [*recorder.steps, Step("return", value=result)]
+                last = Step("return", value=result, after_steps=bool(recorder.steps))
+                steps = [*recorder.steps, last]
                 return Course(recorder.reads, self.first_entry(steps))
 
             # Readings that lead to the same steps make no difference. One is enough.

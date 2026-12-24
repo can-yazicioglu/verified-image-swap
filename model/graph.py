@@ -22,25 +22,44 @@ from .flash import (
     image_sector,
     write_unit,
 )
-from .layouts import ALREADY_DUE, ASKED, Swap
+from .layouts import ALREADY_DUE, ASKED, NOTHING_TO_DO, SWAPPED, Swap
 from .sectors import Group, SectorTable, State, put
 
-# The kinds of failure. A refused request breaks T4, because boot() has returned.
+# The kinds of failure. A refused request breaks T4, because boot() has returned. An
+# untrue answer breaks T1 or T4: boot() says something else than what it has done.
 FORBIDDEN = "forbidden-step"
 ORDER = "wrong-order"
 LOST = "image-lost"
 REFUSED = "request-refused"
-EVERY_KIND = frozenset({FORBIDDEN, ORDER, LOST, REFUSED})
+UNTRUE = "untrue-answer"
+EVERY_KIND = frozenset({FORBIDDEN, ORDER, LOST, REFUSED, UNTRUE})
 
-# Images can be due in one order, or in either one after a request that was cut.
 EXCHANGED = {"XY": "YX", "YX": "XY"}
-EITHER = "either"
+
+
+class Due(NamedTuple):
+    """The order in which the images were when boot() returned the last time, and
+    what has become of the request since then: None, "complete" or "cut"."""
+
+    rest: str
+    request: str | None = None
+
+    def right_orders(self, result: str) -> tuple[str, ...]:
+        """The orders that are right when boot() returns. After a request that was
+        cut these are both, unless boot() says that it has exchanged the images."""
+        exchanged = EXCHANGED[self.rest]
+        if self.request is None:
+            return (self.rest,)
+        if self.request == "complete" or result == SWAPPED:
+            return (exchanged,)
+        return self.rest, exchanged
+
 
 # Places in the program. All other places are entries of the call book.
 POWER_ON = -1
 BOOTED = -2  # boot() has returned, and the application may call ask()
 
-Node = tuple[State, str, int]
+Node = tuple[State, Due, int]
 # Whether a program step is allowed, and the numbers of the contents that it can
 # leave when it is completed and when it is cut.
 Outcome = tuple[bool, list[int], list[int]]
@@ -116,7 +135,7 @@ class Cell:
                 allowed, (after,), _ = self.program(step, state[step.place], step.value)
                 assert allowed, "format() must not start a forbidden step"
                 state = put(state, step.place, after)
-        return state, "XY", POWER_ON
+        return state, Due("XY"), POWER_ON
 
     def successors(self, node: Node) -> Iterator[Edge]:
         """Everything that can happen next. Every cut leads to a new power-on."""
@@ -134,14 +153,15 @@ class Cell:
         else:
             yield False, None, (state, due, POWER_ON)
             for course in calls.ask:
-                yield False, Event("ask", value=course), (state, EITHER, course.first)
+                asked = due._replace(request="cut")  # until it is complete
+                yield False, Event("ask", value=course), (state, asked, course.first)
 
     def members(self, group: Group) -> list[int]:
         """The numbers of all sector contents in a group."""
         torn = self.cuts.during_erase(self.names[group.place], ())
         return [self.table.number(sector) for sector in torn]
 
-    def next_step(self, state: State, due: str, code: int) -> Iterator[Edge]:
+    def next_step(self, state: State, due: Due, code: int) -> Iterator[Edge]:
         """Do the next recorded step, or cut it.
 
         A cut before a step leaves the flash as a cut after the step before it, or
@@ -151,7 +171,7 @@ class Cell:
         step, following = self.book.code[code]
         place, old = step.place, state[step.place]
         if step.operation == "return":
-            yield from self.returned(state, due, step.value)
+            yield from self.returned(state, due, step)
         elif step.operation == "erase":
             after = put(state, place, self.clean)
             yield True, Event("after", step), (after, due, POWER_ON)
@@ -219,36 +239,38 @@ class Cell:
         """XY or YX, or None when the slots do not hold both complete images."""
         return self.orders.get(state[: len(self.slots)])
 
-    def returned(self, state: State, due: str, result: str) -> Iterator[Edge]:
+    def returned(self, state: State, due: Due, last: Step) -> Iterator[Edge]:
         """boot() or ask() has returned. Check the result and go on."""
-        event = Event("returns", value=result)
-        order = self.order(state)
+        result, event = last.value, Event("returns", value=last.value)
         if result == ALREADY_DUE:
             text = "boot() has returned, but the next request is refused."
             yield False, event, Failure(REFUSED, text)
             return
         if result == ASKED:
-            # ask() does not touch the slots. After an image was lost no order is due.
-            due = EXCHANGED[order] if order else EITHER
-            yield False, event, (state, due, POWER_ON)
+            yield False, event, (state, due._replace(request="complete"), POWER_ON)
             return
+        order = self.order(state)
         if order is None:
             text = f"boot() returns {result}, but the slots do not hold both complete images."
-            yield False, event, Failure(LOST, text, self.wrong_sector(state, due))
-        elif due in (order, EITHER):
-            due = order  # a request that was cut is settled now
-        else:
-            text = (
-                f"boot() returns {result} with the images in the order {order}, but {due} is due."
-            )
+            wrong = self.wrong_sector(state, due.right_orders(result))
+            yield False, event, Failure(LOST, text, wrong)
+            order = due.rest
+        elif order not in due.right_orders(result):
+            text = f"boot() returns {result} with the images in the order {order}, but "
+            text += f"{EXCHANGED[order]} is due."
             yield False, event, Failure(ORDER, text)
-        yield False, event, (state, due, BOOTED)
+        elif result == NOTHING_TO_DO and last.after_steps:
+            text = "boot() returns NOTHING_TO_DO, but it has changed something."
+            yield False, event, Failure(UNTRUE, text)
+        elif result == SWAPPED and due.request is None:
+            text = "boot() returns SWAPPED, but nobody has asked for it."
+            yield False, event, Failure(UNTRUE, text)
+        yield False, event, (state, Due(order), BOOTED)
 
-    def wrong_sector(self, state: State, due: str) -> str:
-        """A slot sector that is wrong, if possible one that is wrong in either order."""
+    def wrong_sector(self, state: State, right: tuple[str, ...]) -> str:
+        """A slot sector that is wrong, if possible one that is wrong in all right orders."""
 
         def times_right(place: int) -> int:
-            orders = EXCHANGED if due == EITHER else (due,)
-            return sum(state[place] == self.complete[order][place] for order in orders)
+            return sum(state[place] == self.complete[order][place] for order in right)
 
         return self.slots[min(range(len(self.slots)), key=times_right)]

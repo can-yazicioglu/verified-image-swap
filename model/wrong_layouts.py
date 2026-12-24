@@ -1,4 +1,5 @@
-"""The layouts of section 6, which are known to be wrong. They test the search."""
+"""The layouts of section 6, which are known to be wrong, and three programs that say
+something untrue. They test the search."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from .flash import ONES, ZEROS, Content, Flash, Marks
-from .layouts import FlagAndMarks, RotatingRecords, TwoLogs
+from .layouts import NOTHING_TO_DO, SWAPPED, FlagAndMarks, RotatingRecords, TwoLogs
 
 
 class NoFlag(FlagAndMarks):
@@ -32,6 +33,17 @@ class FlagAlwaysErased(FlagAndMarks):
         flash.erase("F")
         flash.erase("M")
         flash.program("F", 0, ZEROS)
+
+
+class LastMarkCounts(FlagAndMarks):
+    """L1 with a load() that takes the last mark that is set, whatever stands before it."""
+
+    def steps_marked(self, flash: Flash) -> int | None:
+        done = 0
+        for k in range(self.steps):
+            if flash.read("M", k) != ONES:
+                done = k + 1
+        return done if done < self.steps else None
 
 
 class TwoRecordsWithPrevious(RotatingRecords):
@@ -62,3 +74,28 @@ class SameLogAgain(TwoLogs):
         while free < self.units and flash.read(f"G[{log}]", free) != ONES:
             free += 1
         return log, free
+
+
+class SaysSwapped(FlagAndMarks):
+    """A boot() with nothing to do says that it has exchanged the images."""
+
+    def boot_after_load(self, flash: Flash, k: int | None) -> str:
+        super().boot_after_load(flash, k)
+        return SWAPPED
+
+
+class SaysNothing(FlagAndMarks):
+    """A boot() that has exchanged the images says that there was nothing to do."""
+
+    def boot_after_load(self, flash: Flash, k: int | None) -> str:
+        super().boot_after_load(flash, k)
+        return NOTHING_TO_DO
+
+
+class WorksWhileIdle(FlagAndMarks):
+    """A boot() with nothing to do erases the scratch sector."""
+
+    def boot_after_load(self, flash: Flash, k: int | None) -> str:
+        if k is None:
+            flash.erase("T")
+        return super().boot_after_load(flash, k)

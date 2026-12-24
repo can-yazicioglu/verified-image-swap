@@ -11,35 +11,35 @@ from .flash import CONTRACTS
 from .graph import FORBIDDEN, LOST
 from .layouts import LAYOUTS, SIZES
 from .replay import Mismatch, replay
-from .runs import cuts_in_words, write_run
+from .runs import write_run
 from .search import Case, examine, shortest_run
 
 EXPECTED_TO_HOLD = {("L1", "C1"), ("L2", "C1"), ("L2", "C2"), ("L3", "C1"), ("L3", "C2")}
 
-TABLE_HEAD = (
-    "layout  contract  n   U  verdict  power-on states  forbidden-step  wrong-order  image-lost"
-)
+TABLE_HEAD = "layout       n   U        states  verdict  step order  lost"
 
 
 def table_row(case: Case) -> str:
-    row = f"{case.layout:6}  {case.contract:8}  {case.n}  {case.U:2}  {case.verdict:7}  "
-    if case.power_on_states is not None:
-        return row + f"{case.power_on_states:15,}"
-    numbers = [cuts_in_words(cuts) for cuts in case[-3:]]
-    return row + f"{'':15}  {numbers[0]:14}  {numbers[1]:11}  {numbers[2]}"
+    states = "-" if case.power_on_states is None else f"{case.power_on_states:,}"
+    step, order, lost = ("-" if cuts is None else cuts for cuts in case[-3:])
+    return (
+        f"{case.layout} under {case.contract} {case.n:2} {case.U:3} {states:>13}  {case.verdict:7}"
+        f"{step:>6}{order:>6}{lost:>6}"
+    )
 
 
 def search_cases(quick: bool, json_file: Path | None, folder: Path | None) -> bool:
     """Search all cases. Gives whether every verdict is the expected one."""
     cases = []
     print(TABLE_HEAD)
-    for layout, sizes in SIZES.items():
-        for contract in CONTRACTS:
-            for n, units in sizes:
+    for contract in CONTRACTS:
+        for layout, sizes in SIZES.items():
+            for n, units in sorted(sizes):
                 if n == 1 or not quick:
                     cases.append(examine(LAYOUTS[layout](n, units), CONTRACTS[contract]))
                     print(table_row(cases[-1]), flush=True)
-    print("\nThe last three columns give the smallest number of cuts until it happens.")
+    print("\nThe last three columns give the smallest number of cuts until the library starts a step")
+    print("that is not allowed, until the images are in the wrong order, and until one is lost.")
     if json_file:
         lines = ",\n".join("  " + json.dumps(case._asdict()) for case in cases)
         json_file.write_text(f'{{"cases": [\n{lines}\n]}}\n', encoding="utf-8")

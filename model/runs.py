@@ -44,12 +44,12 @@ def write_run(run: Run) -> list[str]:
 
 
 def write_call(cell: Cell, events: Sequence[Event]) -> list[str]:
-    """The lines of one call: the reads of shaky units, then what happened."""
+    """The lines of one call, in the order in which they come true. Marks are read
+    before the first step, and a copy step reads its source first."""
     call, reads = events[0].kind, events[0].value.reads
-    shown = [
+    told = [
         f"  read {number} of {call}, {unit}, shows {value}" for number, unit, value in reads.shaky
     ]
-    told = []
     number, steps = reads.number, 0
     for event in events[1:]:
         what = event.value
@@ -57,15 +57,15 @@ def write_call(cell: Cell, events: Sequence[Event]) -> list[str]:
             steps += 1
             what = f"step {steps}, {operation(cell, event)}"
         source = event.step.value
-        if isinstance(source, Copied):  # a copy step reads its source first
+        if isinstance(source, Copied):
             number += 1
             if event.from_shaky:
                 place = f"{cell.names[source.place]}[{source.unit}]"
-                shown.append(f"  read {number} of {call}, {place}, shows {event.value}")
+                told.append(f"  read {number} of {call}, {place}, shows {event.value}")
         if event.kind in LINES:
             line = LINES[event.kind].format(what=what, left=contents_left(cell, event))
             told.append(f"  {call} {line}")
-    return shown + told
+    return told
 
 
 def operation(cell: Cell, event: Event) -> str:
@@ -86,7 +86,5 @@ def contents_left(cell: Cell, event: Event) -> str:
     return " ".join(GARBAGE if u.content == SHAKY else str(u.content) for u in units)
 
 
-def cuts_in_words(cuts: int | None) -> str:
-    if cuts is None:
-        return "never"
+def cuts_in_words(cuts: int) -> str:
     return "1 cut" if cuts == 1 else f"{cuts} cuts"
