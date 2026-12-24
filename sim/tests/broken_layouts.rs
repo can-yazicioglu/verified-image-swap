@@ -94,6 +94,50 @@ impl Marks<4> for AlwaysErasesFlag {
     }
 }
 
+/// L1 where the last mark that is set counts, whatever stands before it.
+struct LastMarkCounts(FlagAndMarks);
+
+impl Marks<4> for LastMarkCounts {
+    type Pen = ();
+
+    fn fits_in(&self, sectors: u32, units: u32) -> bool {
+        Marks::<4>::fits_in(&self.0, sectors, units)
+    }
+
+    fn avoid(&self, first: u32, len: u32) -> bool {
+        Marks::<4>::avoid(&self.0, first, len)
+    }
+
+    fn format<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        self.0.format(flash)
+    }
+
+    fn load<F: Flash<4>>(&self, flash: &mut F) -> Result<Option<u32>, F::Error> {
+        if flash.read(self.0.flag, 0)? == ONES {
+            return Ok(None);
+        }
+        let mut done = 0;
+        for k in 0..self.0.steps {
+            if flash.read(self.0.marks, k)? != ONES {
+                done = k + 1;
+            }
+        }
+        Ok((done < self.0.steps).then_some(done))
+    }
+
+    fn request<F: Flash<4>>(&self, flash: &mut F) -> Result<(), F::Error> {
+        self.0.request(flash)
+    }
+
+    fn resume<F: Flash<4>>(&self, flash: &mut F, done: u32) -> Result<(), F::Error> {
+        self.0.resume(flash, done)
+    }
+
+    fn advance<F: Flash<4>>(&self, flash: &mut F, pen: (), done: u32) -> Result<(), F::Error> {
+        self.0.advance(flash, pen, done)
+    }
+}
+
 /// L2 with two sectors instead of three. The newest record is the one that follows the
 /// other one. If none does, it is the first one that is a possible record.
 struct TwoRecords {
@@ -327,6 +371,28 @@ fn a_flag_that_is_erased_too_early_loses_an_image() {
         });
         // The first cut spoils the marks, the second one the flag.
         assert_eq!(cuts(&findings), [Some(2), Some(2), Some(2)], "{case:?}");
+    }
+}
+
+/// Another way to read the marks does not save L1 where a mark gets one attempt only. It takes one cut
+/// more until an image is lost.
+#[test]
+fn the_last_mark_does_not_save_l1() {
+    let find = |case: Case| {
+        let layout = |places: &Places| {
+            LastMarkCounts(FlagAndMarks {
+                marks: places.number_of(Sector::M),
+                flag: places.number_of(Sector::F),
+                steps: case.steps(),
+            })
+        };
+        cuts(&search(case, layout))
+    };
+    for case in cases(Layout::L1, Contract::C1) {
+        assert_eq!(find(case), [None, None, None], "{case:?}");
+    }
+    for case in cases(Layout::L1, Contract::C2) {
+        assert_eq!(find(case), [Some(1), Some(1), Some(2)], "{case:?}");
     }
 }
 

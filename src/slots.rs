@@ -10,7 +10,7 @@ verus! {
 
 /// Where the two images and the scratch sector are.
 #[cfg_attr(verus_only, verus::trusted)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Slots {
     /// First sector of slot A.
     pub a: u32,
@@ -101,7 +101,7 @@ impl Slots {
         &&& forall|s: int| #[trigger] self.owns(s) ==> 0 <= s < sectors
     }
 
-    pub fn fit_in(self, sectors: u32) -> (r: bool)
+    pub(crate) fn fit_in(self, sectors: u32) -> (r: bool)
         ensures
             r == self.fit(sectors as int),
     {
@@ -117,7 +117,7 @@ impl Slots {
     }
 
     /// Source and target of step `k`.
-    pub fn step(self, k: u32) -> (r: (u32, u32))
+    pub(crate) fn step(self, k: u32) -> (r: (u32, u32))
         requires
             self.apart(),
             k < self.steps(),
