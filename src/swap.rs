@@ -7,7 +7,9 @@ use crate::slots::Slots;
 
 verus! {
 
-/// Two slots, a scratch sector and a way to keep the progress.
+/// Two slots, a scratch sector and a way to keep the progress. The functions `with_...` make one and
+/// check that the sectors fit the flash. All proofs count on that. The fields are public only because
+/// the specifications speak of them.
 pub struct Swap<const W: usize, M> {
     pub slots: Slots,
     pub marks: M,
@@ -33,6 +35,19 @@ pub struct Meaning<const W: usize> {
     pub due: bool,
 }
 
+#[cfg(verus_only)]
+impl<const W: usize> Meaning<W> {
+    /// The meaning after a request.
+    pub open spec fn asked(self) -> Meaning<W> {
+        Meaning { due: true, ..self }
+    }
+
+    /// The meaning after a swap.
+    pub open spec fn swapped(self) -> Meaning<W> {
+        Meaning { a: self.b, b: self.a, due: false, ..self }
+    }
+}
+
 impl<const W: usize, M: Marks<W>> Swap<W, M> {
     pub open spec fn fits(&self, m: Memory<W>) -> bool {
         &&& self.slots.fit(m.len() as int)
@@ -42,13 +57,15 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             self.slots.owns(s) ==> m[s].len() == self.units && !self.marks.sectors().contains(s)
     }
 
-    /// Every state that a cut can leave behind.
+    /// Every state that a cut can leave behind. This is the crash invariant.
     pub open spec fn recoverable(&self, m: Memory<W>) -> bool {
         self.fits(m) && self.marks.legible(m)
     }
 
+    /// Two images and whether they are to change places. This is the abstraction function. With nothing
+    /// to do both images are in their slots, as before the first step.
     pub open spec fn meaning(&self, m: Memory<W>) -> Meaning<W> {
-        let k = match self.marks.done(m) {
+        let k = match self.marks.job(m) {
             Some(k) => k,
             None => 0,
         };
@@ -56,7 +73,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             elsewhere: self.elsewhere(m),
             a: self.slots.image_a(m, k),
             b: self.slots.image_b(m, k),
-            due: self.marks.done(m) is Some,
+            due: self.marks.job(m) is Some,
         }
     }
 
@@ -72,19 +89,9 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
         )
     }
 
-    /// The meaning after a request.
-    pub open spec fn asked(before: Meaning<W>) -> Meaning<W> {
-        Meaning { due: true, ..before }
-    }
-
-    /// The meaning after a swap.
-    pub open spec fn swapped(before: Meaning<W>) -> Meaning<W> {
-        Meaning { a: before.b, b: before.a, due: false, ..before }
-    }
-
     /// How many steps are done. A device with nothing to do has done them all.
     pub open spec fn progress(&self, m: Memory<W>) -> int {
-        match self.marks.done(m) {
+        match self.marks.job(m) {
             Some(k) => k,
             None => self.slots.steps(),
         }
@@ -132,7 +139,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             self.fits(after),
             self.elsewhere(after) == self.elsewhere(before),
             self.marks.legible(after) == self.marks.legible(before),
-            self.marks.done(after) == self.marks.done(before),
+            self.marks.job(after) == self.marks.job(before),
             forall|pen: M::Pen|
                 self.marks.in_hand(pen, before) == #[trigger] self.marks.in_hand(pen, after),
             self.slots.image_a(after, k) == self.slots.image_a(before, k),
@@ -172,7 +179,46 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
         }
     }
 
-    /// Prepares the marks once, before the first use. If this is cut, do it again.
+    /// The application may write to slot B while nothing is due, completely or in part. Then the other
+    /// image, the marks and all other sectors are as they were, and still nothing is due.
+    pub proof fn a_new_image_may_come(&self, before: Memory<W>, after: Memory<W>)
+        requires
+            self.recoverable(before),
+            !self.meaning(before).due,
+            only_image_changed(before, after, self.slots.b, self.slots.len),
+        ensures
+            self.recoverable(after),
+            self.meaning(after) == (Meaning {
+                b: image(after, self.slots.b, self.slots.len),
+                ..self.meaning(before)
+            }),
+    {
+        let Slots { a, b, len, .. } = self.slots;
+        self.marks.in_range(before);
+        assert forall|s: int| self.marks.sectors().contains(s) implies #[trigger] after[s]
+            == before[s] by {
+            assert(!self.slots.owns(s));
+        }
+        self.marks.own_sectors_are_enough(before, after);
+        assert forall|s: int| #[trigger] self.slots.owns(s) implies after[s].len()
+            == self.units by {}
+        assert forall|i: int| 0 <= i < len implies #[trigger] after[a + i] == before[a + i] by {
+            assert(self.slots.owns(a + i));
+        }
+        assert(image(after, a, len) =~= image(before, a, len));
+        self.slots.first_and_last(before);
+        self.slots.first_and_last(after);
+        assert(self.elsewhere(after) =~= self.elsewhere(before)) by {
+            assert forall|s: int|
+                0 <= s < before.len() && b <= s < b + len implies #[trigger] self.slots.owns(
+                s,
+            ) by {}
+        }
+    }
+
+    /// Prepares the marks before the first use. Repeat this until it returns without an error. The
+    /// device cannot tell afterwards whether it was cut, and a boot would take what is left for marks.
+    /// Never call it while a swap is due. The swap would be forgotten, perhaps half-way.
     pub fn format<F: Flash<W>>(&self, flash: &mut F) -> (r: Result<(), F::Error>)
         requires
             old(flash).run().on,
@@ -208,7 +254,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             ({
                 let before = self.meaning(old(flash)@);
                 let after = self.meaning(final(flash)@);
-                after == Self::asked(before) || (r is Err && after == before)
+                after == before.asked() || (r is Err && after == before)
             }),
             self.meaning(old(flash)@).due ==> final(flash)@ == old(flash)@,
             !self.meaning(old(flash)@).due && self.meaning(final(flash)@).due ==> self.progress(
@@ -227,7 +273,8 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
 
     /// Carries out a swap that is due, from its start or from where a power cut has left it.
     ///
-    /// If this is cut, the swap is still due and can go on from there, or it is complete.
+    /// If this is cut, the swap is still due and can go on from there, or it is complete. After an
+    /// error slot A can hold parts of both images. It may only start once a boot has got through.
     pub fn boot<F: Flash<W>>(&self, flash: &mut F) -> (r: Result<Boot, F::Error>)
         requires
             old(flash).run().on,
@@ -241,8 +288,8 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
                 let after = self.meaning(final(flash)@);
                 match r {
                     Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@,
-                    Ok(Boot::Swapped) => before.due && after == Self::swapped(before),
-                    Err(_) => after == before || (before.due && after == Self::swapped(before)),
+                    Ok(Boot::Swapped) => before.due && after == before.swapped(),
+                    Err(_) => after == before || (before.due && after == before.swapped()),
                 }
             }),
             // No cut throws the progress back, and it costs at most the step it has hit.
@@ -278,7 +325,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
                 flash.run().after(old(flash).run(), true),
                 self.recoverable(flash@),
                 self.marks.holds_under(flash.run().contract),
-                self.marks.done(flash@) == Some(done as int),
+                self.marks.job(flash@) == Some(done as int),
                 self.marks.in_hand(pen, flash@),
                 0 <= start <= done < self.slots.steps(),
                 start == self.progress(old(flash)@),

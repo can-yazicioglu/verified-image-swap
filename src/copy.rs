@@ -44,7 +44,7 @@ pub fn copy_sector<const W: usize, F: Flash<W>>(
                 0 <= v < u ==> (#[trigger] flash@[target as int][v]).data == old(
                     flash,
                 )@[source as int][v].data,
-            forall|v: int| u <= v < units ==> !(#[trigger] flash@[target as int][v]).started,
+            forall|v: int| u <= v < units ==> (#[trigger] flash@[target as int][v]).past is Erased,
         decreases units - u,
     {
         let data = flash.read(source, u)?;

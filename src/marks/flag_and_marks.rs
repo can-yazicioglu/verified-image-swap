@@ -1,4 +1,4 @@
-//! L1, the textbook layout: one mark per step in one sector, and a flag in another.
+//! L1: one mark per step in one sector, and a flag in another.
 use super::units::*;
 use super::*;
 
@@ -14,6 +14,11 @@ pub struct FlagAndMarks {
     pub marks: u32,
     pub flag: u32,
     pub steps: u32,
+}
+
+/// If this unit reads as erased, C1 lets it be set, because nobody here programs ones.
+pub open spec fn can_be_set<const W: usize>(unit: Unit<W>) -> bool {
+    is_ones(unit.data) ==> !(unit.past is Programmed)
 }
 
 impl<const W: usize> Marks<W> for FlagAndMarks {
@@ -43,13 +48,19 @@ impl<const W: usize> Marks<W> for FlagAndMarks {
 
     /// While the flag is set, the marks have no gap.
     open spec fn legible(&self, m: Memory<W>) -> bool {
-        ||| is_ones(m[self.flag as int][0].data)
-        ||| forall|u: int, v: int|
-            0 <= u < v < self.steps && is_ones((#[trigger] m[self.marks as int][u]).data)
-                ==> is_ones((#[trigger] m[self.marks as int][v]).data)
+        let flag = m[self.flag as int][0];
+        let marks = m[self.marks as int];
+        &&& can_be_set(flag)
+        &&& is_ones(flag.data) || {
+            &&& forall|u: int| 0 <= u < self.steps ==> can_be_set(#[trigger] marks[u])
+            &&& forall|u: int, v: int|
+                0 <= u < v < self.steps && is_ones((#[trigger] marks[u]).data) ==> is_ones(
+                    (#[trigger] marks[v]).data,
+                )
+        }
     }
 
-    open spec fn done(&self, m: Memory<W>) -> Option<int> {
+    open spec fn job(&self, m: Memory<W>) -> Option<int> {
         if is_ones(m[self.flag as int][0].data) {
             None
         } else {

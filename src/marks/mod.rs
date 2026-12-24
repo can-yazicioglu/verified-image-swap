@@ -24,7 +24,7 @@ pub trait Marks<const W: usize>: Sized {
     /// The number of steps of the job.
     spec fn steps(&self) -> int;
 
-    /// The sectors that hold the marks. Nothing else is touched, and nothing else matters.
+    /// The sectors that hold the marks. Nothing else changes, and nothing else matters.
     spec fn sectors(&self) -> Set<int>;
 
     /// The sectors exist, are different from each other and large enough.
@@ -36,8 +36,9 @@ pub trait Marks<const W: usize>: Sized {
     /// The marks are in a state that this layout can leave behind, with or without a cut.
     spec fn legible(&self, m: Memory<W>) -> bool;
 
-    /// What the marks say. `None`: nothing to do. `Some(k)`: a job is due and `k` steps are done.
-    spec fn done(&self, m: Memory<W>) -> Option<int>;
+    /// The job that is due, as the marks say it. `None`: there is none. `Some(k)`: `k` steps of it are
+    /// done.
+    spec fn job(&self, m: Memory<W>) -> Option<int>;
 
     /// What the code remembers agrees with the flash.
     spec fn in_hand(&self, pen: Self::Pen, m: Memory<W>) -> bool;
@@ -57,7 +58,7 @@ pub trait Marks<const W: usize>: Sized {
             self.fits(m),
         ensures
             forall|s: int| #[trigger] self.sectors().contains(s) ==> 0 <= s < m.len(),
-            self.done(m) matches Some(k) ==> 0 <= k < self.steps(),
+            self.job(m) matches Some(k) ==> 0 <= k < self.steps(),
     ;
 
     proof fn own_sectors_are_enough(&self, m1: Memory<W>, m2: Memory<W>)
@@ -68,7 +69,7 @@ pub trait Marks<const W: usize>: Sized {
         ensures
             self.fits(m2),
             self.legible(m1) == self.legible(m2),
-            self.done(m1) == self.done(m2),
+            self.job(m1) == self.job(m2),
             forall|pen: Self::Pen| self.in_hand(pen, m1) == #[trigger] self.in_hand(pen, m2),
     ;
 
@@ -95,7 +96,7 @@ pub trait Marks<const W: usize>: Sized {
             only_changed_in(old(flash)@, final(flash)@, self.sectors()),
             self.fits(final(flash)@),
             final(flash).run().erases <= old(flash).run().erases + self.format_cost(),
-            r is Ok ==> self.legible(final(flash)@) && self.done(final(flash)@) is None,
+            r is Ok ==> self.legible(final(flash)@) && self.job(final(flash)@) is None,
     ;
 
     /// Reads the marks.
@@ -108,7 +109,7 @@ pub trait Marks<const W: usize>: Sized {
             final(flash)@ == old(flash)@,
             final(flash).run().after(old(flash).run(), r is Ok),
             final(flash).run().erases == old(flash).run().erases,
-            r matches Ok(done) ==> self.done(old(flash)@) == match done {
+            r matches Ok(done) ==> self.job(old(flash)@) == match done {
                 Some(k) => Some(k as int),
                 None => None,
             },
@@ -121,7 +122,7 @@ pub trait Marks<const W: usize>: Sized {
             self.fits(old(flash)@),
             self.legible(old(flash)@),
             self.holds_under(old(flash).run().contract),
-            self.done(old(flash)@) is None,
+            self.job(old(flash)@) is None,
         ensures
             final(flash).run().after(old(flash).run(), r is Ok),
             final(flash).run().erases <= old(flash).run().erases + self.request_cost(),
@@ -129,8 +130,8 @@ pub trait Marks<const W: usize>: Sized {
             self.fits(final(flash)@),
             self.legible(final(flash)@),
             ({
-                ||| self.done(final(flash)@) == Some(0int)
-                ||| r is Err && self.done(final(flash)@) is None
+                ||| self.job(final(flash)@) == Some(0int)
+                ||| r is Err && self.job(final(flash)@) is None
             }),
     ;
 
@@ -141,14 +142,14 @@ pub trait Marks<const W: usize>: Sized {
             self.fits(old(flash)@),
             self.legible(old(flash)@),
             self.holds_under(old(flash).run().contract),
-            self.done(old(flash)@) == Some(done as int),
+            self.job(old(flash)@) == Some(done as int),
         ensures
             final(flash).run().after(old(flash).run(), r is Ok),
             final(flash).run().erases <= old(flash).run().erases + self.resume_cost(),
             only_changed_in(old(flash)@, final(flash)@, self.sectors()),
             self.fits(final(flash)@),
             self.legible(final(flash)@),
-            self.done(final(flash)@) == Some(done as int),
+            self.job(final(flash)@) == Some(done as int),
             r matches Ok(pen) ==> self.in_hand(pen, final(flash)@),
     ;
 
@@ -162,7 +163,7 @@ pub trait Marks<const W: usize>: Sized {
             self.fits(old(flash)@),
             self.legible(old(flash)@),
             self.holds_under(old(flash).run().contract),
-            self.done(old(flash)@) == Some(done as int),
+            self.job(old(flash)@) == Some(done as int),
             self.in_hand(pen, old(flash)@),
         ensures
             final(flash).run().after(old(flash).run(), r is Ok),
@@ -171,8 +172,8 @@ pub trait Marks<const W: usize>: Sized {
             self.fits(final(flash)@),
             self.legible(final(flash)@),
             ({
-                ||| self.done(final(flash)@) == due(done + 1, self.steps())
-                ||| r is Err && self.done(final(flash)@) == Some(done as int)
+                ||| self.job(final(flash)@) == due(done + 1, self.steps())
+                ||| r is Err && self.job(final(flash)@) == Some(done as int)
             }),
             r matches Ok(pen) ==> self.in_hand(pen, final(flash)@),
     ;

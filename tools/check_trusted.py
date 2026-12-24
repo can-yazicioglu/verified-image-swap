@@ -19,7 +19,9 @@ EXPECTED = {
         "pub enum Layout",
         "impl Layout",
         "the head of pub fn one_update",
-        "pub struct Asked",
+        "pub enum Request",
+        "pub ghost struct Day",
+        "pub open spec fn leads_to",
         "the head of pub fn any_life",
     ],
 }

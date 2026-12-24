@@ -8,13 +8,23 @@ use vstd::prelude::*;
 
 verus! {
 
+/// What has happened to a unit since the last complete erase of its sector. The code cannot see this. A
+/// unit that was cut can look as if nothing had happened.
+#[derive(Clone, Copy)]
+pub enum Past {
+    /// Nothing.
+    Erased,
+    /// It was programmed, and the last program step got through.
+    Programmed,
+    /// The last step on it was cut, an erase or a program step.
+    Cut,
+}
+
 /// One write unit of `W` bytes, the smallest amount that can be programmed.
 pub struct Unit<const W: usize> {
     /// What a read returns.
     pub data: [u8; W],
-    /// Whether a program step was started here since the last complete erase of the sector.
-    /// The code cannot see this. A unit that was cut can look as if nothing had happened.
-    pub started: bool,
+    pub past: Past,
 }
 
 pub type Sector<const W: usize> = Seq<Unit<W>>;
@@ -35,8 +45,8 @@ pub open spec fn is_zeros<const W: usize>(data: [u8; W]) -> bool {
 /// Common to both: a unit can be programmed once after an erase, and whatever a cut leaves behind
 /// reads the same every time until the next erase or program step.
 pub enum Contract {
-    /// C1. A unit that still reads as erased can be set to all zeros, even if an earlier attempt
-    /// was cut.
+    /// C1. A unit that a cut has hit can be set to all zeros if it still reads as erased. Nothing is
+    /// said about zeros over a unit that was programmed with ones.
     ZeroRetry,
     /// C2. There is no second attempt, not even with zeros.
     OneAttempt,
@@ -45,8 +55,8 @@ pub enum Contract {
 impl Contract {
     /// Whether the code may start to program `data` into `unit`.
     pub open spec fn allows<const W: usize>(self, unit: Unit<W>, data: [u8; W]) -> bool {
-        ||| !unit.started
-        ||| self is ZeroRetry && is_ones(unit.data) && is_zeros(data)
+        ||| unit.past is Erased
+        ||| self is ZeroRetry && unit.past is Cut && is_ones(unit.data) && is_zeros(data)
     }
 }
 
@@ -76,14 +86,15 @@ pub open spec fn only_unit_changed<const W: usize>(
 pub open spec fn erased<const W: usize>(before: Memory<W>, s: int, after: Memory<W>) -> bool {
     &&& only_sector_changed(before, after, s)
     &&& forall|u: int|
-        0 <= u < after[s].len() ==> is_ones((#[trigger] after[s][u]).data) && !after[s][u].started
+        0 <= u < after[s].len() ==> is_ones((#[trigger] after[s][u]).data)
+            && after[s][u].past is Erased
 }
 
 /// The power was cut during the erase of sector `s`. Every unit of it can hold anything, also
 /// ones, the old data, or data that nobody has ever written.
 pub open spec fn cut_in_erase<const W: usize>(before: Memory<W>, s: int, after: Memory<W>) -> bool {
     &&& only_sector_changed(before, after, s)
-    &&& forall|u: int| 0 <= u < after[s].len() ==> (#[trigger] after[s][u]).started
+    &&& forall|u: int| 0 <= u < after[s].len() ==> (#[trigger] after[s][u]).past is Cut
 }
 
 /// The program step on unit `u` of sector `s` is complete.
@@ -95,7 +106,7 @@ pub open spec fn programmed<const W: usize>(
     after: Memory<W>,
 ) -> bool {
     &&& only_unit_changed(before, after, s, u)
-    &&& after[s][u] == Unit { data, started: true }
+    &&& after[s][u] == Unit { data, past: Past::Programmed }
 }
 
 /// The power was cut during the program step on unit `u` of sector `s`. The unit can hold
@@ -107,7 +118,7 @@ pub open spec fn cut_in_program<const W: usize>(
     after: Memory<W>,
 ) -> bool {
     &&& only_unit_changed(before, after, s, u)
-    &&& after[s][u].started
+    &&& after[s][u].past is Cut
 }
 
 /// What the proofs keep track of beside the contents of the flash.
@@ -118,19 +129,19 @@ pub struct Run {
     pub on: bool,
     /// How many more runs will end early. This only says that the number is finite.
     pub cuts_left: nat,
-    /// How many erases have been started so far.
+    /// How often the code has called `erase` so far.
     pub erases: nat,
 }
 
 impl Run {
-    /// The run goes on after an operation that succeeds and ends with one that does not.
+    /// The run goes on after an operation that succeeds and ends with one that does not. That was one cut.
     pub open spec fn after(self, before: Run, ok: bool) -> bool {
         &&& self.contract == before.contract
         &&& self.on == ok
         &&& if ok {
             self.cuts_left == before.cuts_left
         } else {
-            self.cuts_left < before.cuts_left
+            self.cuts_left + 1 == before.cuts_left
         }
     }
 }
@@ -153,6 +164,19 @@ pub open spec fn untouched_but<const W: usize>(
 ) -> bool {
     forall|s: int|
         0 <= s < before.len() && !sectors.contains(s) ==> #[trigger] after[s] == before[s]
+}
+
+/// At most the sectors of the image that starts at sector `a` have changed.
+pub open spec fn only_image_changed<const W: usize>(
+    before: Memory<W>,
+    after: Memory<W>,
+    a: u32,
+    n: u32,
+) -> bool {
+    &&& after.len() == before.len()
+    &&& forall|s: int| 0 <= s < before.len() ==> (#[trigger] after[s]).len() == before[s].len()
+    &&& forall|s: int|
+        0 <= s < before.len() && !(a <= s < a + n) ==> #[trigger] after[s] == before[s]
 }
 
 /// The images that start at sectors `a` and `b` have changed places, bit for bit.
@@ -179,22 +203,6 @@ pub open spec fn in_place<const W: usize>(
     &&& after.len() == before.len()
     &&& image(after, a, n) == image(before, a, n)
     &&& image(after, b, n) == image(before, b, n)
-}
-
-/// The images that start at sectors `a` and `b` have changed places this many times.
-pub open spec fn exchanged_times<const W: usize>(
-    before: Memory<W>,
-    after: Memory<W>,
-    a: u32,
-    b: u32,
-    n: u32,
-    times: int,
-) -> bool {
-    if times % 2 == 0 {
-        in_place(before, after, a, b, n)
-    } else {
-        exchanged(before, after, a, b, n)
-    }
 }
 
 } // verus!

@@ -4,6 +4,7 @@
 //! power fails whenever it likes, and its `ensures` clause is the theorem. The prover checks the
 //! story for every device that keeps the promises of `flash.rs`.
 use crate::flash::*;
+use crate::lemmas::*;
 use crate::marks::*;
 use crate::model::*;
 use crate::slots::Slots;
@@ -65,7 +66,8 @@ impl Layout {
         ] + self.mark_sectors()
     }
 
-    /// The sectors exist, none is used twice, and the marks have room.
+    /// The sectors exist, none is used twice, and the marks have room. All sectors have the same number
+    /// of units (`units_per_sector` in `flash.rs`), so it is enough to look at one of them.
     pub open spec fn fits<const W: usize>(self, m: Memory<W>, slots: Slots) -> bool {
         let used = self.used(slots);
         let len = slots.len;
@@ -80,19 +82,32 @@ impl Layout {
     }
 }
 
-/// One update, from two images to the same images exchanged: format the marks, ask for a swap,
-/// boot. Each of these runs can be cut at any point, also one that recovers from an earlier cut.
-/// The program goes on until each of them has got through once, and it always ends.
+/// One update. The marks are prepared, again and again until that gets through. Then the application
+/// asks for a swap, once. From then on the device boots at each power-on, until a boot gets through.
+/// Each of these runs can be cut at any point, also one that recovers from an earlier cut. The
+/// program always ends.
+///
+/// If the request got through, the images have changed places. If it was cut, they have changed
+/// places or they are where they were. Without a cut it gets through.
 ///
 /// The price of `TwoLogs` counts on room for a mark per step in one log. Without that room the
 /// layout also works, with more erases.
 #[verus::trusted(spec)]
-pub fn one_update<const W: usize, D: Device<W>>(device: &mut D, slots: Slots, layout: Layout)
+pub fn one_update<const W: usize, D: Device<W>>(
+    device: &mut D,
+    slots: Slots,
+    layout: Layout,
+) -> (got_through: bool)
     requires
         layout.fits(old(device)@, slots),
         layout.holds_under(old(device).run().contract),
     ensures
-        exchanged(old(device)@, final(device)@, slots.a, slots.b, slots.len),
+        ({
+            let (before, after) = (old(device)@, final(device)@);
+            ||| exchanged(before, after, slots.a, slots.b, slots.len)
+            ||| !got_through && in_place(before, after, slots.a, slots.b, slots.len)
+        }),
+        old(device).run().cuts_left == 0 ==> got_through,
         untouched_but(old(device)@, final(device)@, layout.used(slots)),
         (layout matches Layout::TwoLogs { logs, .. } ==> 3 * slots.len < old(
             device,
@@ -104,6 +119,7 @@ pub fn one_update<const W: usize, D: Device<W>>(device: &mut D, slots: Slots, la
             )
         },
 {
+    // This tells the prover that the numbers of all sectors fit into a `u32`.
     let _sectors = device.sectors();
     let units = device.units_per_sector();
     proof {
@@ -112,75 +128,123 @@ pub fn one_update<const W: usize, D: Device<W>>(device: &mut D, slots: Slots, la
     match layout {
         Layout::FlagAndMarks { marks, flag } => {
             if let Some(swap) = Swap::with_flag_and_marks(device, slots, marks, flag) {
-                exchange(&swap, device);
+                let got_through = exchange(&swap, device);
                 proof {
-                    in_figures(&swap, 3 * slots.len);
+                    price_in_numbers(&swap, 3 * slots.len);
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-            } else {
-                assert(false);
+                return got_through;
             }
         },
         Layout::RotatingRecords { records } => {
             if let Some(swap) = Swap::with_rotating_records(device, slots, records) {
-                exchange(&swap, device);
+                let got_through = exchange(&swap, device);
                 proof {
-                    in_figures(&swap, 3 * slots.len);
+                    price_in_numbers(&swap, 3 * slots.len);
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-            } else {
-                assert(false);
+                return got_through;
             }
         },
         Layout::TwoLogs { logs, pointer } => {
             if let Some(swap) = Swap::with_two_logs(device, slots, logs, pointer) {
-                exchange(&swap, device);
+                let got_through = exchange(&swap, device);
                 proof {
-                    in_figures(&swap, 3 * slots.len);
+                    price_in_numbers(&swap, 3 * slots.len);
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-            } else {
-                assert(false);
+                return got_through;
             }
+        },
+    }
+    // Not reached, because the layout fits.
+    assert(false);
+    false
+}
+
+/// What became of the request after a boot.
+#[verus::trusted]
+pub enum Request {
+    /// The application did not ask.
+    NotMade,
+    Complete,
+    /// The power failed during it.
+    Cut,
+}
+
+/// One time that a boot got through, and what the application did after it.
+#[verus::trusted]
+pub ghost struct Day<const W: usize> {
+    /// The number of the power-on, counted from 0.
+    pub number: int,
+    /// How many cuts were still to come after the boot.
+    pub cuts_left: nat,
+    /// What the boot left in the flash.
+    pub flash: Memory<W>,
+    /// The same with what the application wrote to slot B.
+    pub written: Memory<W>,
+    pub request: Request,
+}
+
+/// What follows from a day for the next one. Without a request the images are where the application left
+/// them. If the request got through, they have changed places. If it was cut, it is one or the other. If
+/// power-ons are missing between the two days, their boots were cut. Each cut has hit one boot or one
+/// request.
+#[verus::trusted]
+pub open spec fn leads_to<const W: usize>(day: Day<W>, next: Day<W>, slots: Slots) -> bool {
+    let Slots { a, b, len, .. } = slots;
+    let missing = next.number - day.number - 1;
+    let cut_requests: int = if day.request is Cut {
+        1
+    } else {
+        0
+    };
+    &&& only_image_changed(day.flash, day.written, b, len)
+    &&& missing >= 0
+    &&& missing + cut_requests == day.cuts_left - next.cuts_left
+    &&& match day.request {
+        Request::NotMade => in_place(day.written, next.flash, a, b, len),
+        Request::Complete => exchanged(day.written, next.flash, a, b, len),
+        Request::Cut => {
+            ||| in_place(day.written, next.flash, a, b, len)
+            ||| exchanged(day.written, next.flash, a, b, len)
         },
     }
 }
 
-/// How many requests got through, and how many were cut.
-#[verus::trusted]
-pub struct Asked {
-    pub complete: usize,
-    pub cut: usize,
-}
-
-/// Any life of a device. At every power-on it boots, and if the boot gets through, the application
-/// may ask for a swap: `wishes` says at which power-on it does. Every boot and every request can
-/// be cut. In the end one more boot gets through.
+/// Any life of a device. At every power-on it boots. If the boot gets through, the application may
+/// write a new image to slot B, and then it asks for a swap if it wishes to: `wishes` says at which
+/// power-on it does. Every boot and every request can be cut. After the last wish the device boots until
+/// one more boot gets through.
 ///
-/// The images have changed places once for each request. A request that was cut counts in full or
-/// not at all. If nobody ever asked, the images are where they were.
+/// The days of this life are the power-ons at which a boot got through. Up to the first one nothing has
+/// moved, and `leads_to` says what comes after each of them. The application has asked on a day exactly
+/// if it wished to.
 #[verus::trusted(spec)]
 pub fn any_life<const W: usize, D: Device<W>>(
     device: &mut D,
     slots: Slots,
     layout: Layout,
     wishes: &[bool],
-) -> (asked: Asked)
+) -> (days: Ghost<Seq<Day<W>>>)
     requires
         layout.fits(old(device)@, slots),
         layout.holds_under(old(device).run().contract),
     ensures
-        exists|times: int|
-            asked.complete <= times <= asked.complete + asked.cut && #[trigger] exchanged_times(
-                old(device)@,
-                final(device)@,
-                slots.a,
-                slots.b,
-                slots.len,
-                times,
-            ),
+        days@.len() > 0,
+        0 <= days@[0].number <= old(device).run().cuts_left - days@[0].cuts_left,
+        in_place(old(device)@, days@[0].flash, slots.a, slots.b, slots.len),
+        forall|i: int| 0 < i < days@.len() ==> leads_to(days@[i - 1], #[trigger] days@[i], slots),
+        forall|i: int|
+            0 <= i < days@.len() ==> {
+                let Day { number, request, .. } = #[trigger] days@[i];
+                request is NotMade <==> !(number < wishes@.len() && wishes@[number])
+            },
+        days@.last().number >= wishes@.len(),
+        days@.last().flash == final(device)@,
         untouched_but(old(device)@, final(device)@, layout.used(slots)),
 {
+    // This tells the prover that the numbers of all sectors fit into a `u32`.
     let _sectors = device.sectors();
     let units = device.units_per_sector();
     proof {
@@ -189,313 +253,53 @@ pub fn any_life<const W: usize, D: Device<W>>(
     match layout {
         Layout::FlagAndMarks { marks, flag } => {
             if let Some(swap) = Swap::with_flag_and_marks(device, slots, marks, flag) {
-                let asked = live(&swap, device, wishes);
+                let days = live(&swap, device, wishes);
                 proof {
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-                return asked;
+                return days;
             }
         },
         Layout::RotatingRecords { records } => {
             if let Some(swap) = Swap::with_rotating_records(device, slots, records) {
-                let asked = live(&swap, device, wishes);
+                let days = live(&swap, device, wishes);
                 proof {
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-                return asked;
+                return days;
             }
         },
         Layout::TwoLogs { logs, pointer } => {
             if let Some(swap) = Swap::with_two_logs(device, slots, logs, pointer) {
-                let asked = live(&swap, device, wishes);
+                let days = live(&swap, device, wishes);
                 proof {
                     rest_is_untouched(&swap, old(device)@, device@, layout.used(slots));
                 }
-                return asked;
+                return days;
             }
         },
     }
     // Not reached, because the layout fits.
     assert(false);
-    Asked { complete: 0, cut: 0 }
+    Ghost(Seq::empty())
 }
 
-/// The swap works in these sectors only.
-spec fn works_in<const W: usize, M: Marks<W>>(swap: &Swap<W, M>, used: Seq<int>) -> bool {
-    &&& forall|s: int| #[trigger] swap.slots.owns(s) ==> used.contains(s)
-    &&& forall|s: int| #[trigger] swap.marks.sectors().contains(s) ==> used.contains(s)
-}
-
-proof fn rest_is_untouched<const W: usize, M: Marks<W>>(
-    swap: &Swap<W, M>,
-    before: Memory<W>,
-    after: Memory<W>,
-    used: Seq<int>,
-)
-    requires
-        swap.elsewhere(after) == swap.elsewhere(before),
-        works_in(swap, used),
-    ensures
-        untouched_but(before, after, used),
-{
-    assert(swap.elsewhere(before).len() == before.len());
-    assert(swap.elsewhere(after).len() == after.len());
-    assert forall|s: int| 0 <= s < before.len() && !used.contains(s) implies #[trigger] after[s]
-        == before[s] by {
-        assert(!swap.slots.owns(s) && !swap.marks.sectors().contains(s));
-        assert(swap.elsewhere(before)[s] == Some(before[s]));
-        assert(swap.elsewhere(after)[s] == Some(after[s]));
-    }
-}
-
-/// From a list without duplicates to a swap that fits the flash.
-proof fn layout_fits<const W: usize>(layout: Layout, m: Memory<W>, slots: Slots, units: u32)
-    requires
-        layout.fits(m, slots),
-        m.len() <= u32::MAX,
-        forall|s: int| 0 <= s < m.len() ==> (#[trigger] m[s]).len() == units,
-    ensures
-        ({
-            let steps = (3 * slots.len) as u32;
-            let used = layout.used(slots);
-            match layout {
-                Layout::FlagAndMarks { marks, flag } => {
-                    let swap = Swap { slots, marks: FlagAndMarks { marks, flag, steps }, units };
-                    swap.fits(m) && works_in(&swap, used)
-                },
-                Layout::RotatingRecords { records } => {
-                    let swap = Swap { slots, marks: RotatingRecords { records, steps }, units };
-                    swap.fits(m) && works_in(&swap, used)
-                },
-                Layout::TwoLogs { logs, pointer } => {
-                    let marks = TwoLogs { logs, pointer, steps, units };
-                    let swap = Swap { slots, marks, units };
-                    swap.fits(m) && works_in(&swap, used)
-                },
-            }
-        }),
-{
-    let Slots { a, b, scratch, len } = slots;
-    let used = layout.used(slots);
-    assert forall|s: int| #[trigger] slots.owns(s) implies 0 <= s < m.len() && used.contains(s)
-        && exists|i: int| 0 <= i <= 2 * len && #[trigger] used[i] == s by {
-        if a <= s < a + len {
-            assert(used[s - a] == s);
-        } else if b <= s < b + len {
-            assert(used[len + s - b] == s);
-        } else {
-            assert(used[2 * len] == s);
-        }
-    }
-    assert(used[len - 1] == a + len - 1);
-    assert(used[2 * len - 1] == b + len - 1);
-    if !(a + len <= b || b + len <= a) {
-        let s = if a <= b {
-            b
-        } else {
-            a
-        };
-        assert(used[s - a] == s && used[len + s - b] == s);
-        assert(false);
-    }
-    if a <= scratch < a + len {
-        assert(used[scratch - a] == scratch && used[2 * len] == scratch);
-        assert(false);
-    }
-    if b <= scratch < b + len {
-        assert(used[len + scratch - b] == scratch && used[2 * len] == scratch);
-        assert(false);
-    }
-    // The marks come last in the list.
-
-    let marks = layout.mark_sectors();
-    assert forall|i: int| 0 <= i < marks.len() implies used[2 * len + 1 + i] == #[trigger] marks[i]
-        && !slots.owns(marks[i]) by {}
-    match layout {
-        Layout::FlagAndMarks { marks: sector, flag } => {
-            assert(marks[0] == sector && marks[1] == flag);
-        },
-        Layout::RotatingRecords { records } => {
-            assert(marks[0] == records[0] && marks[1] == records[1] && marks[2] == records[2]);
-        },
-        Layout::TwoLogs { logs, pointer } => {
-            assert(marks[0] == logs[0] && marks[1] == logs[1] && marks[2] == pointer);
-        },
-    }
-}
-
-fn live<const W: usize, M: Marks<W>, D: Device<W>>(
+/// The story of `one_update`, for any layout.
+fn exchange<const W: usize, M: Marks<W>, D: Device<W>>(
     swap: &Swap<W, M>,
     device: &mut D,
-    wishes: &[bool],
-) -> (asked: Asked)
+) -> (got_through: bool)
     requires
         swap.fits(old(device)@),
         swap.marks.holds_under(old(device).run().contract),
     ensures
-        exists|times: int|
-            asked.complete <= times <= asked.complete + asked.cut && #[trigger] exchanged_times(
-                old(device)@,
-                final(device)@,
-                swap.slots.a,
-                swap.slots.b,
-                swap.slots.len,
-                times,
-            ),
-        swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
-{
-    format_until_done(swap, device);
-    let ghost start = swap.meaning(device@);
-    let ghost formatted = device@;
-    let mut asked = Asked { complete: 0, cut: 0 };
-    let ghost mut times: int = 0;
-    let mut i = 0;
-    while i < wishes.len()
-        invariant
-            i <= wishes@.len(),
-            asked.complete + asked.cut <= i,
-            asked.complete <= times <= asked.complete + asked.cut,
-            swap.recoverable(device@),
-            swap.marks.holds_under(device.run().contract),
-            !start.due,
-            after_requests(start, swap.meaning(device@), times),
-        decreases wishes@.len() - i,
-    {
-        device.power_on();
-        if swap.boot(device).is_ok() && wishes[i] {
-            if swap.request(device).is_ok() {
-                asked.complete += 1;
-            } else {
-                asked.cut += 1;
-            }
-            proof {
-                if swap.meaning(device@).due {
-                    times = times + 1;
-                }
-            }
-        }
-        i += 1;
-    }
-    loop
-        invariant
-            swap.recoverable(device@),
-            swap.marks.holds_under(device.run().contract),
-            after_requests(start, swap.meaning(device@), times),
-        ensures
-            after_requests(start, swap.meaning(device@), times),
-            !swap.meaning(device@).due,
-        decreases device.run().cuts_left,
-    {
-        device.power_on();
-        if swap.boot(device).is_ok() {
-            break;
-        }
-    }
-    proof {
-        swap.slots.first_and_last(formatted);
-        swap.slots.first_and_last(device@);
-        assert(swap.elsewhere(formatted).len() == swap.elsewhere(device@).len());
-        let Slots { a, b, len, .. } = swap.slots;
-        assert(exchanged_times(old(device)@, device@, a, b, len, times));
-    }
-    asked
-}
-
-/// What the flash means after this many requests have taken effect. The last one may still be due.
-pub open spec fn after_requests<const W: usize>(
-    start: Meaning<W>,
-    now: Meaning<W>,
-    times: int,
-) -> bool {
-    let done = if now.due {
-        times - 1
-    } else {
-        times
-    };
-    &&& now.elsewhere == start.elsewhere
-    &&& if done % 2 == 0 {
-        now.a == start.a && now.b == start.b
-    } else {
-        now.a == start.b && now.b == start.a
-    }
-}
-
-proof fn in_figures<const W: usize, M: Marks<W>>(swap: &Swap<W, M>, steps: int)
-    ensures
-        swap.marks.mark_cost() == 0 ==> swap.price(steps) == steps,
-        swap.marks.mark_cost() == 1 ==> swap.price(steps) == 2 * steps,
-{
-    let each = 1 + swap.marks.mark_cost();
-    assert(each == 1 ==> each * steps == steps) by (nonlinear_arith);
-    assert(each == 2 ==> each * steps == 2 * steps) by (nonlinear_arith);
-}
-
-/// The price of a cut: at most what one attempt costs. For a boot that is getting ready again, and
-/// the step that the cut has hit.
-pub open spec fn worst<const W: usize, M: Marks<W>>(marks: M) -> int {
-    let a = marks.format_cost() as int;
-    let b = marks.request_cost() as int;
-    let c = (marks.resume_cost() + 1 + marks.mark_cost()) as int;
-    if a >= b && a >= c {
-        a
-    } else if b >= c {
-        b
-    } else {
-        c
-    }
-}
-
-/// The erases since `before` are at most `plan`, and `worst` for each cut on the way.
-pub open spec fn paid<const W: usize, M: Marks<W>>(
-    marks: M,
-    before: Run,
-    after: Run,
-    plan: int,
-) -> bool {
-    &&& after.contract == before.contract
-    &&& after.cuts_left <= before.cuts_left
-    &&& after.erases <= before.erases + plan + worst(marks) * (before.cuts_left - after.cuts_left)
-}
-
-/// One more attempt adds up: `extra` for progress that stays, and `worst` if it was cut.
-proof fn one_more_attempt<const W: usize, M: Marks<W>>(
-    marks: M,
-    first: Run,
-    before: Run,
-    after: Run,
-    plan: int,
-    extra: int,
-)
-    requires
-        paid(marks, first, before, plan),
-        after.contract == before.contract,
         ({
-            ||| after.cuts_left == before.cuts_left && after.erases <= before.erases + extra
-            ||| after.cuts_left < before.cuts_left && after.erases <= before.erases + extra + worst(
-                marks,
-            )
+            let (before, after) = (old(device)@, final(device)@);
+            let Slots { a, b, len, .. } = swap.slots;
+            ||| exchanged(before, after, a, b, len)
+            ||| !got_through && in_place(before, after, a, b, len)
         }),
-    ensures
-        paid(marks, first, after, plan + extra),
-{
-    let each = worst(marks);
-    let (x, y) = (first.cuts_left - before.cuts_left, first.cuts_left - after.cuts_left);
-    if x < y {
-        assert(each * y >= each * x + each) by (nonlinear_arith)
-            requires
-                x < y,
-                each >= 0,
-        ;
-    }
-}
-
-/// The story for any layout.
-fn exchange<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device: &mut D)
-    requires
-        swap.fits(old(device)@),
-        swap.marks.holds_under(old(device).run().contract),
-    ensures
-        exchanged(old(device)@, final(device)@, swap.slots.a, swap.slots.b, swap.slots.len),
+        old(device).run().cuts_left == 0 ==> got_through,
         swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
         paid(
             swap.marks,
@@ -507,14 +311,19 @@ fn exchange<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device
 {
     format_until_done(swap, device);
     let ghost formatted = *device;
-    request_until_done(swap, device);
+    device.power_on();
+    let got_through = swap.request(device).is_ok();
     let ghost asked = *device;
+    proof {
+        let cost = swap.marks.request_cost() as int;
+        one_more_attempt(swap.marks, formatted.run(), formatted.run(), asked.run(), 0, cost);
+    }
     boot_until_done(swap, device);
     proof {
         swap.slots.first_and_last(formatted@);
         swap.slots.first_and_last(device@);
         assert(swap.elsewhere(formatted@).len() == swap.elsewhere(device@).len());
-        let each = worst(swap.marks);
+        let each = price_of_a_cut(swap.marks);
         let (c0, c1, c2, c3) = (
             old(device).run().cuts_left,
             formatted.run().cuts_left,
@@ -524,6 +333,103 @@ fn exchange<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device
         assert(each * (c0 - c1) + each * (c1 - c2) + each * (c2 - c3) == each * (c0 - c3))
             by (nonlinear_arith);
     }
+    got_through
+}
+
+/// The story of `any_life`, for any layout.
+fn live<const W: usize, M: Marks<W>, D: Device<W>>(
+    swap: &Swap<W, M>,
+    device: &mut D,
+    wishes: &[bool],
+) -> (days: Ghost<Seq<Day<W>>>)
+    requires
+        swap.fits(old(device)@),
+        swap.marks.holds_under(old(device).run().contract),
+    ensures
+        ({
+            let Slots { a, b, len, .. } = swap.slots;
+            &&& days@.len() > 0
+            &&& 0 <= days@[0].number <= old(device).run().cuts_left - days@[0].cuts_left
+            &&& in_place(old(device)@, days@[0].flash, a, b, len)
+            &&& days@.last().number >= wishes@.len()
+            &&& days@.last().flash == final(device)@
+        }),
+        forall|i: int|
+            0 < i < days@.len() ==> leads_to(days@[i - 1], #[trigger] days@[i], swap.slots),
+        forall|i: int| 0 <= i < days@.len() ==> as_wished(#[trigger] days@[i], wishes@),
+        swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
+{
+    format_until_done(swap, device);
+    // The time before the first power-on, as if it was a day without a request.
+    let ghost before = Day {
+        number: -1,
+        cuts_left: device.run().cuts_left,
+        flash: device@,
+        written: device@,
+        request: Request::NotMade,
+    };
+    let ghost mut days = seq![before];
+    let mut i = 0;
+    while i < wishes.len()
+        invariant
+            i <= wishes@.len(),
+            goes_on(swap, days, wishes@, device@, device.run().cuts_left, i as int),
+            days[0] == before,
+            swap.marks.holds_under(device.run().contract),
+        decreases wishes@.len() - i,
+    {
+        device.power_on();
+        if swap.boot(device).is_ok() {
+            let ghost (flash, cuts_left) = (device@, device.run().cuts_left);
+            device.write_image(swap.slots.b, swap.slots.len);
+            let ghost written = device@;
+            proof {
+                swap.a_new_image_may_come(flash, written);
+            }
+            let request = if !wishes[i] {
+                Request::NotMade
+            } else if swap.request(device).is_ok() {
+                Request::Complete
+            } else {
+                Request::Cut
+            };
+            let ghost day = Day { number: i as int, cuts_left, flash, written, request };
+            proof {
+                one_more_day(swap, days, wishes@, day);
+                days = days.push(day);
+            }
+        }
+        i += 1;
+    }
+    let ghost mut number = i as int;
+    loop
+        invariant
+            number >= wishes@.len(),
+            goes_on(swap, days, wishes@, device@, device.run().cuts_left, number),
+            days[0] == before,
+            swap.marks.holds_under(device.run().contract),
+        ensures
+            number >= wishes@.len(),
+            goes_on(swap, days, wishes@, device@, device.run().cuts_left, number),
+            days[0] == before,
+            !swap.meaning(device@).due,
+        decreases device.run().cuts_left,
+    {
+        device.power_on();
+        if swap.boot(device).is_ok() {
+            break;
+        }
+        proof {
+            number = number + 1;
+        }
+    }
+    let ghost (flash, cuts_left) = (device@, device.run().cuts_left);
+    let ghost day = Day { number, cuts_left, flash, written: flash, request: Request::NotMade };
+    proof {
+        one_more_day(swap, days, wishes@, day);
+        days = days.push(day);
+    }
+    Ghost(days.drop_first())
 }
 
 fn format_until_done<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device: &mut D)
@@ -561,58 +467,22 @@ fn format_until_done<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M
     }
 }
 
-fn request_until_done<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device: &mut D)
-    requires
-        swap.recoverable(old(device)@),
-        swap.marks.holds_under(old(device).run().contract),
-        !swap.meaning(old(device)@).due,
-    ensures
-        swap.recoverable(final(device)@),
-        swap.meaning(final(device)@) == Swap::<W, M>::asked(swap.meaning(old(device)@)),
-        swap.progress(final(device)@) == 0,
-        paid(swap.marks, old(device).run(), final(device).run(), swap.marks.request_cost() as int),
-{
-    let ghost start = swap.meaning(device@);
-    loop
-        invariant
-            swap.recoverable(device@),
-            swap.marks.holds_under(device.run().contract),
-            ({
-                ||| swap.meaning(device@) == start
-                ||| swap.meaning(device@) == Swap::<W, M>::asked(start) && swap.progress(device@)
-                    == 0
-            }),
-            start == swap.meaning(old(device)@),
-            !start.due,
-            paid(swap.marks, old(device).run(), device.run(), 0),
-        decreases device.run().cuts_left,
-    {
-        let ghost before = device.run();
-        device.power_on();
-        let asked = swap.request(device);
-        let ghost extra = if asked is Ok {
-            swap.marks.request_cost() as int
-        } else {
-            0
-        };
-        proof {
-            one_more_attempt(swap.marks, old(device).run(), before, device.run(), 0, extra);
-        }
-        if asked.is_ok() {
-            return;
-        }
-    }
-}
-
 fn boot_until_done<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>, device: &mut D)
     requires
         swap.recoverable(old(device)@),
         swap.marks.holds_under(old(device).run().contract),
-        swap.meaning(old(device)@).due,
-        swap.progress(old(device)@) == 0,
+        swap.meaning(old(device)@).due ==> swap.progress(old(device)@) == 0,
     ensures
         swap.recoverable(final(device)@),
-        swap.meaning(final(device)@) == Swap::<W, M>::swapped(swap.meaning(old(device)@)),
+        ({
+            let before = swap.meaning(old(device)@);
+            let after = swap.meaning(final(device)@);
+            after == if before.due {
+                before.swapped()
+            } else {
+                before
+            }
+        }),
         paid(
             swap.marks,
             old(device).run(),
@@ -623,6 +493,12 @@ fn boot_until_done<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>,
     let ghost start = swap.meaning(device@);
     proof {
         swap.prices_add_up(0, 0);
+        let (each, steps) = (1 + swap.marks.mark_cost(), swap.slots.steps());
+        assert(each * steps >= 0) by (nonlinear_arith)
+            requires
+                each >= 0,
+                steps >= 0,
+        ;
     }
     loop
         invariant
@@ -630,10 +506,9 @@ fn boot_until_done<const W: usize, M: Marks<W>, D: Device<W>>(swap: &Swap<W, M>,
             swap.marks.holds_under(device.run().contract),
             ({
                 ||| swap.meaning(device@) == start
-                ||| swap.meaning(device@) == Swap::<W, M>::swapped(start)
+                ||| start.due && swap.meaning(device@) == start.swapped()
             }),
             start == swap.meaning(old(device)@),
-            start.due,
             paid(swap.marks, old(device).run(), device.run(), swap.price(swap.progress(device@))),
         decreases device.run().cuts_left,
     {

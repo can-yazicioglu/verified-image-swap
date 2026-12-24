@@ -1,9 +1,20 @@
-//! Exchange of two firmware images in flash, written so that it survives power cuts.
+//! Exchange of two firmware images in flash, sector by sector, that goes on after a power cut.
+//!
+//! What it can survive depends on what the flash promises about half-finished operations, and on how
+//! the progress is kept. `docs/contracts.md` describes the contracts, and `docs/layouts.md` says which
+//! layout is proved under which of them.
+//!
+//! 1. Implement [`Flash`] for the driver.
+//! 2. Choose a layout and its sectors, for example with [`Swap::with_two_logs`].
+//! 3. Call [`Swap::format`] once before the first use, [`Swap::boot`] at every power-on, and
+//!    [`Swap::request`] when a new image waits in slot B.
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod copy;
 mod flash;
+#[cfg(verus_only)]
+mod lemmas;
 pub mod marks;
 #[cfg(verus_only)]
 mod model;

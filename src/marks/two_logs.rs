@@ -99,9 +99,9 @@ impl TwoLogs {
             only_changed_in(old(flash)@, final(flash)@, Marks::<W>::sectors(self)),
             Marks::<W>::fits(self, final(flash)@),
             ({
-                let said = Marks::<W>::done(self, final(flash)@);
+                let said = Marks::<W>::job(self, final(flash)@);
                 ||| said == due(done as int, self.steps as int)
-                ||| r is Err && said == Marks::<W>::done(self, old(flash)@)
+                ||| r is Err && said == Marks::<W>::job(self, old(flash)@)
             }),
             r matches Ok(pen) ==> Marks::<W>::in_hand(self, pen, final(flash)@),
     {
@@ -113,7 +113,7 @@ impl TwoLogs {
             count_marks(flash@[log as int], 1, 1, self.units as int);
             // From here on both logs give a right answer, and only the pointer changes.
             assert(self.said_by(flash@[log as int]) == due(done as int, self.steps as int));
-            assert(self.said_by(flash@[self.logs[current as int] as int]) == Marks::<W>::done(
+            assert(self.said_by(flash@[self.logs[current as int] as int]) == Marks::<W>::job(
                 self,
                 old(flash)@,
             ));
@@ -161,7 +161,7 @@ impl<const W: usize> Marks<W> for TwoLogs {
         true
     }
 
-    open spec fn done(&self, m: Memory<W>) -> Option<int> {
+    open spec fn job(&self, m: Memory<W>) -> Option<int> {
         self.said_by(m[self.logs[self.current(m)] as int])
     }
 
@@ -172,7 +172,8 @@ impl<const W: usize> Marks<W> for TwoLogs {
         &&& 1 <= pen.free <= self.units
         &&& forall|u: int| 1 <= u < pen.free ==> !is_ones((#[trigger] log[u]).data)
         &&& forall|u: int|
-            pen.free <= u < self.units ==> is_ones((#[trigger] log[u]).data) && !log[u].started
+            pen.free <= u < self.units ==> is_ones((#[trigger] log[u]).data)
+                && log[u].past is Erased
     }
 
     open spec fn format_cost(&self) -> nat {

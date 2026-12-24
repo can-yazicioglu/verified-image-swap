@@ -122,8 +122,8 @@ impl RotatingRecords {
         } else if z <= self.steps {
             Ok(Newest { at: 2, number: z })
         } else {
-            // Only unsteady reads can lead to this place. Nothing is due then, so that garbage is
-            // never taken for a number of steps.
+            // After a complete `format` only unsteady reads can lead to this place. Nothing is due
+            // then, so that garbage is never taken for a number of steps.
             Ok(Newest { at: 2, number: 0 })
         }
     }
@@ -203,7 +203,7 @@ impl<const W: usize> Marks<W> for RotatingRecords {
         self.is_newest(m, self.newest(m))
     }
 
-    open spec fn done(&self, m: Memory<W>) -> Option<int> {
+    open spec fn job(&self, m: Memory<W>) -> Option<int> {
         let number = self.record(m, self.newest(m));
         if number == 0 {
             None

@@ -10,6 +10,11 @@ verus! {
 /// A power cut is an operation that fails: it leaves the unit or sector it was working on in any
 /// state, and the flash cannot be used again before the next power-on. A driver that reports an
 /// error is treated in exactly the same way.
+///
+/// A unit that was cut has to read the same every time until it is erased or programmed again. If a
+/// read fails because the check bits of the unit are wrong, the driver must not pass this error on,
+/// or no later boot gets past this unit. It returns a fixed content instead. But a unit that was erased
+/// has to read as all ones, also if its check bits are wrong, see docs/contracts.md.
 pub trait Flash<const W: usize>: Sized {
     type Error;
 
@@ -47,7 +52,7 @@ pub trait Flash<const W: usize>: Sized {
             sector < old(self)@.len(),
         ensures
             final(self).run().after(old(self).run(), r is Ok),
-            final(self).run().erases <= old(self).run().erases + 1,
+            final(self).run().erases == old(self).run().erases + 1,
             r is Ok ==> erased(old(self)@, sector as int, final(self)@),
             r is Err ==> {
                 ||| final(self)@ == old(self)@
@@ -74,13 +79,22 @@ pub trait Flash<const W: usize>: Sized {
     ;
 }
 
-/// A flash whose power can be switched on again after a cut. Only the theorems need it.
+/// What happens around the library. Only the theorems need it.
 #[cfg(verus_only)]
 pub trait Device<const W: usize>: Flash<W> {
+    /// The power comes on again after a cut.
     fn power_on(&mut self)
         ensures
             final(self)@ == old(self)@,
             final(self).run() == (Run { on: true, ..old(self).run() }),
+    ;
+
+    /// The application writes what it likes to the sectors of one image: a new image, a part of one or
+    /// nothing at all.
+    fn write_image(&mut self, first: u32, len: u32)
+        ensures
+            final(self).run() == old(self).run(),
+            only_image_changed(old(self)@, final(self)@, first, len),
     ;
 }
 
