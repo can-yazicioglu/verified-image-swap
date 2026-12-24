@@ -28,12 +28,25 @@ Darwin-x86_64)
     ;;
 esac
 
+if ! command -v rustup >/dev/null; then
+    echo "Verus needs Rust, see https://rustup.rs" >&2
+    exit 1
+fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 home=$root/.verus/$version
 verus=$home/verus-$platform/verus
 if [ ! -x "$verus" ]; then
-    mkdir -p "$home"
-    zip=$home/verus.zip
+    for tool in curl unzip; do
+        if ! command -v $tool >/dev/null; then
+            echo "To download Verus this needs $tool." >&2
+            exit 1
+        fi
+    done
+    # What breaks off half-way must not look complete. So everything goes into another folder first.
+    new=$home.new
+    rm -rf "$new"
+    mkdir -p "$new"
+    zip=$new/verus.zip
     echo "Downloading Verus $version for $platform (about 40 MB)" >&2
     curl --fail --location --silent --show-error --output "$zip" \
         "https://github.com/verus-lang/verus/releases/download/release/$version/verus-$version-$platform.zip"
@@ -46,7 +59,17 @@ if [ ! -x "$verus" ]; then
         echo "The download has SHA-256 $found instead of $sum." >&2
         exit 1
     fi
-    unzip -q "$zip" -d "$home"
+    unzip -q "$zip" -d "$new"
     rm "$zip"
+    rm -rf "$home"
+    mv "$new" "$home"
+fi
+if ! "${verus%/*}/z3" --version >/dev/null; then
+    echo "The solver of Verus does not start. On Linux it needs glibc 2.38 or newer." >&2
+    exit 1
+fi
+# Verus calls the Rust that it was built with.
+if ! rustup run 1.100.1 rustc --version >/dev/null 2>&1; then
+    rustup toolchain install 1.100.1 --profile minimal --no-self-update >&2
 fi
 echo "$verus"
