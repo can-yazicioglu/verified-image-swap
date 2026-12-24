@@ -30,7 +30,7 @@ fn all_files() -> Vec<(String, String)> {
     files
 }
 
-/// A run that is not among the files, because there is a shorter one.
+/// The example of the specification.
 const EXAMPLE: &str = "\
 # One power cut breaks L1 when a unit gets only one attempt.
 layout L1
@@ -82,10 +82,48 @@ fn slot_a_can_hold_a_mixture_of_both_images() {
 }
 
 #[test]
-fn a_longer_run_comes_true_as_well() {
+fn the_example_of_the_specification_comes_true() {
+    let specification = include_str!("../../docs/specification.md");
+    assert!(specification.contains(&format!("```\n{EXAMPLE}```\n")));
     let run = WrittenRun::parse(EXAMPLE).unwrap();
     assert_eq!(run.to_string(), EXAMPLE);
     assert_eq!(replay(&run).map(|power_ons| power_ons.len()), Ok(3));
+}
+
+/// The last copy is cut in its last unit. The right content stands there, but under C3 it is not there to
+/// stay. A boot that finds nothing to do then leaves an image that is not complete.
+#[test]
+fn an_image_with_a_shaky_unit_is_not_complete() {
+    let text = "\
+        layout L1\n\
+        contract C3\n\
+        n 1\n\
+        U 3\n\
+        failure image-lost\n\
+        \n\
+        power on\n\
+        boot returns NOTHING_TO_DO\n\
+        ask is cut during step 3, program F[0] ZEROS, leaves ZEROS\n\
+        power on\n\
+        read 1 of boot, F[0], shows ZEROS\n\
+        boot is cut during step 14, program B[0][2] X[0][2], leaves X[0][2]\n\
+        power on\n\
+        read 1 of boot, F[0], shows ONES\n\
+        boot returns NOTHING_TO_DO\n\
+        lost B[0]\n";
+    let run = WrittenRun::parse(text).unwrap();
+    assert_eq!(replay(&run).map(|power_ons| power_ons.len()), Ok(3));
+}
+
+/// Files from other systems can have a carriage return before each line feed. Nothing else ends a line.
+#[test]
+fn only_a_line_feed_ends_a_line() {
+    let text = EXAMPLE.replace('\n', " \t\r\n");
+    assert_eq!(WrittenRun::parse(&text).unwrap().to_string(), EXAMPLE);
+    for other in ['\r', '\u{b}', '\u{c}', '\u{1c}', '\u{85}', '\u{2028}'] {
+        let text = EXAMPLE.replacen("power on\n", &format!("power on{other}"), 1);
+        assert!(WrittenRun::parse(&text).is_err(), "{other:?}");
+    }
 }
 
 #[test]
@@ -144,9 +182,27 @@ fn every_shortest_run_comes_true_and_can_be_told() {
                 let story = demo::tell(&run, false).unwrap();
                 let widest = story.lines().map(str::len).max();
                 assert!(story.is_ascii() && widest <= Some(80), "{story}");
+                for sign in ["!", "~"] {
+                    let explained = story.matches(&format!("\n    {sign}    ")).count();
+                    let used = story.matches(sign).count() - explained;
+                    assert_eq!(explained > 0, used > 0, "{sign}\n{story}");
+                }
             }
         }
     }
+}
+
+/// Two images never have the same letter, however many the application writes.
+#[test]
+fn a_new_image_gets_a_letter_that_no_other_image_has() {
+    let boot = "power on\n  boot returns NOTHING_TO_DO\n  new image in B\n";
+    let first_swap = "  ask returns ASKED\npower on\n  boot returns SWAPPED\n  new image in B\n";
+    let before = format!("{boot}{first_swap}{}power on\n", boot.repeat(3));
+    let text = EXAMPLE.replacen("power on\n", &before, 1);
+    let story = demo::tell(&WrittenRun::parse(&text).unwrap(), false).unwrap();
+    let written = story.split("The application writes a new image, ").skip(1);
+    let letters: String = written.filter_map(|rest| rest.chars().next()).collect();
+    assert_eq!(letters, "ZVWUV", "{story}");
 }
 
 /// The power fails at all kinds of places. None of these cuts does any harm, only the last one.
@@ -247,6 +303,12 @@ fn a_wrong_line_does_not_come_true() {
             "does not say so",
         ),
         ("  ask returns ASKED\n", "", "power on 2"),
+        // A step that is not allowed can be cut, but not be complete.
+        (
+            "  boot starts step 5, program M[0] ZEROS, not allowed\n",
+            "  boot is cut after step 5, program M[0] ZEROS\n  boot starts step 5, program M[0] ZEROS, not allowed\n",
+            "so it is never complete",
+        ),
         // Another failure than the file promises.
         (
             "failure forbidden-step",
@@ -439,6 +501,9 @@ fn text_that_is_no_run_is_refused_with_the_number_of_the_line() {
         ),
         ("leaves ONES", "leaves NOTHING", "line 12: cannot read"),
         ("leaves ONES", "leaves 4", "line 12: cannot read"),
+        ("leaves ONES", "leaves X[1][0]", "line 12: cannot read"),
+        ("leaves ONES", "leaves Y[0][3]", "line 12: cannot read"),
+        ("leaves ONES", "leaves X[256][0]", "line 12: cannot read"),
         ("leaves ONES", "leaves ONES ONES", "should list 1 contents"),
         ("boot returns", "boots return", "line 9: cannot read"),
         ("is cut during", "is cut while", "line 12: cannot read"),

@@ -85,7 +85,7 @@ def read_run(lines: Sequence[str]) -> tuple[dict[str, str], list[list[Line]]]:
     """The header, with the sector after "lost", and the lines of each power-on."""
     header: dict[str, str] = {}
     blocks: list[list[Line]] = []
-    for text in (line.strip() for line in lines):
+    for text in (line.strip(" \t\r") for line in lines):
         if not text or text.startswith("#"):
             continue
         expect("lost" not in header, "nothing can follow the line that begins with lost")
@@ -124,7 +124,7 @@ class ScriptedFlash:
 
     def __init__(self, swap: Swap, contract: Contract) -> None:
         self.contract = contract
-        self.largest_number = 3 * swap.n
+        self.n, self.units = swap.n, swap.units
         slots = [f"{slot}[{i}]" for slot in "AB" for i in range(swap.n)]
         names = [*slots, "T", *swap.marks()]
         self.sectors = {name: [Unit(GARBAGE)] * swap.units for name in names}
@@ -151,11 +151,15 @@ class ScriptedFlash:
 
     def check_names(self, sector: str, units: Sequence[int], contents: Sequence[Content]) -> None:
         """Zeros are written as 0 in a unit that holds a number, and as ZEROS elsewhere. A number
-        is never larger than the number of steps."""
+        is never larger than the number of steps. A unit of an image has its place in the image."""
         for unit, content in zip(units, contents, strict=True):
             other = ZEROS if (sector, unit) in self.numbers else 0
-            is_too_large = isinstance(content, int) and content > self.largest_number
-            expect(content != other and not is_too_large, f"{sector}[{unit}] cannot hold {content}")
+            if isinstance(content, int):
+                exists = content <= 3 * self.n
+            else:
+                place = [int(number) for number in re.findall(NUMBER, content)]
+                exists = not place or (place[0] < self.n and place[1] < self.units)
+            expect(content != other and exists, f"{sector}[{unit}] cannot hold {content}")
 
     def read(self, sector: str, unit: int) -> Content:
         self.reads += 1

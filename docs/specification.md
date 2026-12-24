@@ -253,7 +253,8 @@ NOTHING_TO_DO, and one with nothing to do that erases the scratch sector.
 
 ## 7. Written runs (counterexample files)
 
-A counterexample is a text file that can be read and replayed. Lines that start with `#` and empty
+A counterexample is a text file in UTF-8 that can be read and replayed. A line feed ends a line, and
+blanks, tabs and carriage returns at its two ends do not count. Lines that start with `#` and empty
 lines are comments. First the case, then one block for each time the power comes on.
 
 ```
@@ -297,9 +298,9 @@ power on
 - `OPERATION` is `erase NAME` or `program NAME[UNIT] CONTENT`.
 - Numbers are written with the digits 0 to 9, without a sign and without zeros in front.
 - `CONTENT` is `ONES`, `ZEROS`, `GARBAGE`, a number up to `3n`, or for the data `X[i][u]` or
-  `Y[i][u]`, unit `u` of sector `i` of the image that was in slot A or B at the start, or of the new
-  image that has taken over its name. `CONTENTS` is one content for a program step and one for each unit
-  of the sector for an erase. Zeros are written as `0` in a unit that holds a number, and as `ZEROS`
-  everywhere else.
+  `Y[i][u]`, with `i` below `n` and `u` below `U`: unit `u` of sector `i` of the image that was in
+  slot A or B at the start, or of the new image that has taken over its name. `CONTENTS` is one
+  content for a program step and one for each unit of the sector for an erase. Zeros are written as
+  `0` in a unit that holds a number, and as `ZEROS` everywhere else.
 - Sector names: `A[i]`, `B[i]`, `T`, `M`, `F`, `R[j]`, `G[c]`, `H`. The unit follows in its own
   brackets, as in `A[0][2]` or `M[0]`.

@@ -91,9 +91,9 @@ impl WrittenRun {
         let mut header = Header::default();
         let mut places = None;
         let mut power_ons: Vec<Vec<Line>> = Vec::new();
-        for (number, line) in (1..).zip(text.lines()) {
+        for (number, line) in (1..).zip(text.split('\n')) {
             let at = |error: String| format!("line {number}: {error}");
-            let line = line.trim();
+            let line = line.trim_matches([' ', '\t', '\r']);
             if let Some(text) = line.strip_prefix('#') {
                 if header == Header::default() {
                     comment.push(text.strip_prefix(' ').unwrap_or(text).to_string());
@@ -262,12 +262,18 @@ fn parse_op(text: &str, places: &Places) -> Option<Op> {
 }
 
 /// The content of this unit, written in the one way that is right for it, see [`name`]. A number says
-/// how many steps are done, or one more than that, so it is never larger than the number of steps.
+/// how many steps are done, or one more than that, so it is never larger than the number of steps. A
+/// unit of an image has its place in the image.
 fn parse_content(word: &str, sector: Sector, unit: u32, places: &Places) -> Option<Content> {
     if parse_number(word).is_some_and(|number: u32| number > places.case.steps()) {
         return None;
     }
-    Content::parse(word).filter(|&content| name(sector, unit, content) == word)
+    let content = Content::parse(word)?;
+    let has_a_place = match content.in_image() {
+        Some((_, i, u)) => i < places.case.image_sectors && u < places.case.units,
+        None => true,
+    };
+    (has_a_place && name(sector, unit, content) == word).then_some(content)
 }
 
 /// A number has one spelling, without a sign and without zeros in front.
@@ -310,6 +316,19 @@ pub fn name(sector: Sector, unit: u32, content: Content) -> String {
         return "0".to_string();
     }
     content.to_string()
+}
+
+/// What a step leaves, one name for each unit that it was working on.
+fn names(op: Op, left: &[Content]) -> String {
+    let first = match op {
+        Op::Erase(_) => 0,
+        Op::Program(_, unit, _) => unit,
+    };
+    let units = (first..).zip(left);
+    let names: Vec<_> = units
+        .map(|(unit, &content)| name(op.sector(), unit, content))
+        .collect();
+    names.join(" ")
 }
 
 impl fmt::Display for Op {
@@ -369,20 +388,14 @@ impl fmt::Display for Line {
                 write!(f, "{call} is cut after step {step}, {op}")
             }
             Line::IsCut(call, step, op, Cut::During(left)) => {
-                write!(f, "{call} is cut during step {step}, {op}, leaves")?;
-                let first = match op {
-                    Op::Erase(_) => 0,
-                    Op::Program(_, unit, _) => *unit,
-                };
-                for (unit, &content) in (first..).zip(left) {
-                    write!(f, " {}", name(op.sector(), unit, content))?;
-                }
-                Ok(())
+                let left = names(*op, left);
+                write!(f, "{call} is cut during step {step}, {op}, leaves {left}")
             }
             Line::Starts(call, step, op) => {
                 write!(f, "{call} starts step {step}, {op}, not allowed")
             }
             Line::GoesOn(call, step, op, left) => {
+                let left = names(*op, &[*left]);
                 write!(
                     f,
                     "{call} goes on after step {step}, {op}, not allowed, leaves {left}"

@@ -122,6 +122,27 @@ power on
   lost B[0]
 """
 
+# The last copy was cut in its last unit. The right content stands there, but it is not there to stay.
+# The flag was cut as well, so a boot can find nothing to do.
+SHAKY_COPY = """
+layout L1
+contract C3
+n 1
+U 3
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask is cut during step 3, program F[0] ZEROS, leaves ZEROS
+power on
+  read 1 of boot, F[0], shows ZEROS
+  boot is cut during step 14, program B[0][2] X[0][2], leaves X[0][2]
+power on
+  read 1 of boot, F[0], shows ONES
+  boot returns NOTHING_TO_DO
+  lost B[0]
+"""
+
 
 class FlashTest(unittest.TestCase):
     half_written = (Unit("X[0][0]"), ERASED, ERASED)
@@ -332,7 +353,7 @@ class SearchTest(unittest.TestCase):
                 run = shortest_run(swap, contract, kind)
                 assert run
                 self.assertTrue(replay(write_run(run), [], swap).startswith(kind))
-        # Under C1 a mark that was cut and still reads ONES may be written again.
+        # Under C1 a mark that still reads ONES may be set again after a cut in its program step.
         self.assertIsNone(explore(Cell(wrong.SameLogAgain(1, 2), C1), EVERY_KIND)[0])
 
     def test_the_last_mark_does_not_save_l1(self) -> None:
@@ -340,7 +361,6 @@ class SearchTest(unittest.TestCase):
             swap = wrong.LastMarkCounts(n, 3 * n)
             self.assertEqual(examine(swap, C1).verdict, "holds")
             self.assertEqual(examine(swap, C2)[4:], ("broken", None, 1, 1, 1))
-
 
     def test_a_mark_for_the_whole_swap_does_not_save_l1(self) -> None:
         for n in (1, 2):
@@ -395,6 +415,10 @@ class RunTest(unittest.TestCase):
         with self.assertRaises(Mismatch):
             replay(OLD_COPY.replace("  new image in B\n", "").splitlines(), [])
 
+    def test_an_image_with_a_shaky_unit_is_not_complete(self) -> None:
+        result = replay(SHAKY_COPY.splitlines(), [])
+        self.assertEqual(result, "image-lost after 2 power cuts and 3 power-ons")
+
     def test_where_a_new_image_can_stand(self) -> None:
         line, ask = "  new image in B\n", "  ask returns ASKED\n"
         replay(EXAMPLE.replace(ask, line + ask).splitlines(), [])
@@ -426,6 +450,16 @@ class RunTest(unittest.TestCase):
         more = "  ask is cut after step 1, erase M\npower on\n  boot returns NOTHING_TO_DO\n"
         replay(EXAMPLE.replace(ask, more + ask).splitlines(), [])
 
+    def test_a_unit_of_an_image_has_its_place_in_the_image(self) -> None:
+        """Nothing else is wrong with these files, since the next boot erases T again."""
+        cut = "  boot is cut during step 5"
+        more = "  boot is cut during step 1, erase T, leaves ONES {} ONES\npower on\n"
+        for content in "X[0][0]", "Y[0][2]":
+            replay(EXAMPLE.replace(cut, more.format(content) + cut).splitlines(), [])
+        for content in "X[1][0]", "Y[0][3]", "X[256][0]":
+            with self.subTest(content=content), self.assertRaises(Mismatch):
+                replay(EXAMPLE.replace(cut, more.format(content) + cut).splitlines(), [])
+
     def test_an_altered_run_is_refused(self) -> None:
         last = "  boot starts step 5, program M[0] ZEROS, not allowed\n"
         changes = [
@@ -433,6 +467,8 @@ class RunTest(unittest.TestCase):
             ("leaves ONES", "leaves ONES ONES"),
             ("leaves ONES", "leaves 4"),
             ("leaves ONES", "leaves 4294967295"),
+            ("leaves ONES", "leaves X[1][0]"),
+            ("leaves ONES", "leaves Y[0][3]"),
             ("leaves ONES", "leaves"),
             ("leaves ONES\n", "leaves ONES\n  ask returns ALREADY_DUE\n"),
             ("is cut during step 5", "is cut during step 4"),
@@ -503,6 +539,25 @@ class CommandTest(unittest.TestCase):
             text = files[0].read_text(encoding="utf-8")
             files[0].write_text(text.replace("leaves ONES", "leaves ZEROS"), encoding="utf-8")
             self.assertEqual(self.call("replay", "--steps", *files)[0], 1)
+
+    def test_only_a_line_feed_ends_a_line(self) -> None:
+        ends = {" \t\r\n": 0, "\r": 1, "\v": 1, "\f": 1, "\x1c": 1, "\x85": 1, "\u2028": 1}
+        with tempfile.TemporaryDirectory() as name:
+            file = Path(name, "run.txt")
+            for end, code in ends.items():
+                with self.subTest(end=end):
+                    file.write_bytes(EXAMPLE.replace("power on\n", f"power on{end}").encode())
+                    self.assertEqual(self.call("replay", file)[0], code)
+
+    def test_a_file_that_cannot_be_read_does_not_stop_the_others(self) -> None:
+        long = EXAMPLE.replace("n 1\n", f"n {5000 * '1'}\n")
+        with tempfile.TemporaryDirectory() as name:
+            files = [Path(name, file) for file in ("bytes.txt", "long.txt", "example.txt")]
+            for file, content in zip(files, (b"\xff", long.encode(), EXAMPLE.encode())):
+                file.write_bytes(content)
+            code, printed = self.call("replay", *files)
+        come_true = ["does not come true" not in line for line in printed.splitlines()]
+        self.assertEqual((code, come_true), (1, [False, False, True]))
 
     def test_an_unexpected_verdict_gives_exit_code_1(self) -> None:
         expected = mock.patch.object(command_line, "EXPECTED_TO_HOLD", {("L1", "C2")})

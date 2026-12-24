@@ -76,8 +76,8 @@ def replay_files(files: list[Path], with_steps: bool) -> bool:
     for file in files:
         told: list[str] = []
         try:
-            result = replay(file.read_text(encoding="utf-8").splitlines(), told)
-        except (Mismatch, OSError, UnicodeDecodeError) as reason:
+            result = replay(file.read_bytes().decode("utf-8").split("\n"), told)
+        except (Mismatch, OSError, ValueError) as reason:  # bytes or numbers that cannot be read
             result = f"does not come true, {reason}"
             all_true = False
         print(f"{file}: {result}")
