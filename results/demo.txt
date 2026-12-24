@@ -1,0 +1,106 @@
+One power cut, and a firmware image is lost
+===========================================
+
+Layout L1, one mark per copy and a flag. Contract C2, one attempt.
+
+A device has two firmware images, X, the old one, in slot A and Y, the new one,
+in slot B. Here an image has one sector. An update exchanges the images, sector
+by sector, with the help of a scratch sector T. The application asks for it with
+a request, and the next boot carries it out. Each sector takes three copies:
+
+    1. A to T        2. B to A        3. T to B
+
+A copy begins with an erase. After a power cut the device has to go on with the
+right one, or it copies the wrong image. So it keeps marks in flash:
+
+    F           the flag. The marks count only while it is set.
+    M           one mark for each copy that is done.
+    A mark that reads as erased is not set. Everything else counts as set.
+    A boot goes on at the first mark that is not set, and does not look further.
+    If all marks are set, the swap is complete.
+
+A unit is the smallest piece of flash that can be programmed. This flash allows
+one program step on it after each erase. There is no second attempt, not even if
+the power was cut during the first one. What a second attempt does is left open.
+This run shows one way in which it goes wrong.
+
+Each sign in the brackets below stands for one unit:
+
+    X Y  image data      .  erased      #  set      ?  garbage
+    !    reads as erased, but was programmed or cut. No read shows that.
+
+POWER-ON 1
+    A [X X X]    B [Y Y Y]    T [? ? ?]
+    M [? ? ?]    F [.]
+
+  boot     reads F[0] not set
+           Nothing is due.
+
+  request  reads F[0] not set
+           Nothing is due. The library writes down the request.
+           erases M
+           erases F
+           sets F[0]
+
+POWER-ON 2, after a normal restart
+    A [X X X]    B [Y Y Y]    T [? ? ?]
+    M [. . .]    F [#]
+
+  boot     reads F[0] set, M[0] not set
+           A swap is due, and no copy is done. Copy 1 is next.
+           copies A to T
+           sets M[0]
+           copies B to A
+           THE POWER FAILS while it sets M[1].
+           M[1] still reads as erased.
+
+POWER-ON 3, after the power cut
+    A [Y Y Y]    B [Y Y Y]    T [X X X]
+    M [# ! .]    F [#]
+
+  boot     reads F[0] set, M[0] set, M[1] not set
+           A swap is due, and 1 copy is done. Copy 2 is next.
+           copies B to A
+           sets M[1] again. THE FLASH DOES NOT ALLOW THIS.
+           Anything can come of it. Here M[1] still reads as erased.
+           copies T to B
+           sets M[2]
+           The swap is complete.
+
+POWER-ON 4, after a normal restart
+    A [Y Y Y]    B [X X X]    T [X X X]
+    M [# ! #]    F [#]
+
+  boot     reads F[0] set, M[0] set, M[1] not set
+           A swap is due, and 1 copy is done. Copy 2 is next.
+           copies B to A
+           sets M[1] again. THE FLASH DOES NOT ALLOW THIS.
+           Anything can come of it. Here M[1] still reads as erased.
+           copies T to B
+           sets M[2] again. THE FLASH DOES NOT ALLOW THIS.
+           Anything can come of it. Here M[2] is set.
+           The swap is complete.
+
+THE END
+    A [X X X]    B [X X X]    T [X X X]
+    M [# ! #]    F [#]
+
+    Slot A should hold image Y now, and slot B image X.
+    No slot holds a complete image Y any more.
+    The device starts image X.
+
+In short: One power cut hits the second mark, and it still reads as erased. The
+next boot programs it again. This flash does not allow that, and the mark goes
+on reading as erased. The swap is complete, but one boot later it looks half
+done, and image X is copied over image Y.
+
+The compiled library has just done all of this, on a simulated flash. The folder
+counterexamples has more runs, for example:
+
+    make demo RUN=counterexamples/L1_C2_mixture.txt
+
+L3 survives any finite number of cuts under C2, which means that a unit that was
+cut reads the same every time and that nothing else changes. To check the proof,
+in seconds: make verify
+
+To cut the power at every step of all three layouts, in minutes: make check

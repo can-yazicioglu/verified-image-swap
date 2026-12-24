@@ -1,0 +1,19 @@
+Erases and program steps for images of 32 sectors, 256 units in each.
+
+                               data sectors            mark sectors
+                            erases     programs     erases     programs
+L1  one update                  96       24,576          2           97
+    a boot after a cut           1          256          0            1
+L2  one update                  96       24,576         97           97
+    a boot after a cut           1          256          1            1
+L3  one update                  96       24,576          4           99
+    a boot after a cut           1          256          2            3
+
+An update is a request and a boot that carries it out, both without a cut, on a
+device that was updated before.
+
+The cut comes at the end of the last copy, before its mark is set. All that is
+left for the next boot is this copy, and what it needs to get going again. After
+a cut at another place it also makes the copies that are still missing, for the
+price that they have in an update. This boot of L3 turns the pointer to log 1.
+One that turns it back to log 0 needs one program step less.

@@ -1,0 +1,30 @@
+{
+  "riscv32imc-unknown-none-elf": {
+    "L1": {
+      "swap": 358,
+      "helpers": 0
+    },
+    "L2": {
+      "swap": 842,
+      "helpers": 0
+    },
+    "L3": {
+      "swap": 932,
+      "helpers": 398
+    }
+  },
+  "thumbv6m-none-eabi": {
+    "L1": {
+      "swap": 292,
+      "helpers": 438
+    },
+    "L2": {
+      "swap": 688,
+      "helpers": 472
+    },
+    "L3": {
+      "swap": 784,
+      "helpers": 986
+    }
+  }
+}

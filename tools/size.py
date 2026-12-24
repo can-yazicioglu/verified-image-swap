@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """Builds the swap for two microcontrollers and prints how many bytes of code each layout takes.
 
+    tools/size.py            compares the sizes with results/size.json
+    tools/size.py --write    writes this file
+
 The program in `firmware/` checks the sectors and boots. Counted are all its functions but the entry
 point and the stub of the flash driver. Routines that the compiler adds, for divisions and for copies
 in RAM, are listed separately. The script fails if a function that can panic is left.
 """
 import json
-import os
 import struct
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+RESULT = ROOT / "results" / "size.json"
 TARGETS = ["riscv32imc-unknown-none-elf", "thumbv6m-none-eabi"]
 LAYOUTS = {"L1": "flag-and-marks", "L2": "rotating-records", "L3": "two-logs"}
 LEFT_OUT = {"_start", "flash_read", "flash_erase", "flash_program"}
@@ -45,12 +48,11 @@ def is_helper(name: str) -> bool:
 
 
 def measure(target: str, feature: str) -> dict[str, int]:
+    folder = ROOT / "firmware" / "target"
+    build = ["cargo", "build", "--quiet", "--locked", "--release", "--target-dir", folder]
     subprocess.run(
-        ["cargo", "build", "--quiet", "--locked", "--release", "--target", target, "--features", feature],
-        cwd=ROOT / "firmware",
-        check=True,
+        [*build, "--target", target, "--features", feature], cwd=ROOT / "firmware", check=True
     )
-    folder = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "firmware" / "target"))
     found = functions((folder / target / "release" / "firmware").read_bytes())
     can_panic = [name for name in found if "panick" in name]
     if can_panic:
@@ -65,15 +67,16 @@ def measure(target: str, feature: str) -> dict[str, int]:
 def main() -> None:
     subprocess.run(["rustup", "target", "add", *TARGETS], cwd=ROOT, check=True, capture_output=True)
     sizes = {t: {name: measure(t, feature) for name, feature in LAYOUTS.items()} for t in TARGETS}
-    if "--json" in sys.argv:
-        print(json.dumps(sizes, indent=2))
-        return
     print("Bytes of code, and of helper routines that the compiler adds")
     print(f"{'':28}" + "".join(f"{layout:>12}" for layout in LAYOUTS))
     for target, row in sizes.items():
         cells = (f"{size['swap']} + {size['helpers']}" for size in row.values())
         print(f"{target:28}" + "".join(f"{cell:>12}" for cell in cells))
     print("No function that can panic is left in any of them.")
+    if "--write" in sys.argv:
+        RESULT.write_text(json.dumps(sizes, indent=2) + "\n")
+    elif json.loads(RESULT.read_text()) != sizes:
+        sys.exit("This is not what results/size.json says, see `make results`.")
 
 
 if __name__ == "__main__":
