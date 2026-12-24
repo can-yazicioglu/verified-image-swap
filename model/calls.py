@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, NamedTuple, TypeVar
 
-from .flash import SHAKY, Flash, PowerCuts
+from .flash import ONES, SHAKY, Flash, PowerCuts
 from .layouts import Swap
 from .sectors import Group, ReadsGroup, SectorTable, State
 
@@ -108,6 +108,8 @@ class Recorder:
         self.steps.append(Step("erase", self.book.places[sector]))
 
     def program(self, sector: str, unit: int, value: Any) -> None:
+        if value == ONES:
+            raise RuntimeError("a layout programs ONES, and `Contract.allows` counts on none")
         self.steps.append(Step("program", self.book.places[sector], unit, value))
 
 

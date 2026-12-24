@@ -10,7 +10,7 @@ failure image-lost
 
 power on
   boot returns NOTHING_TO_DO
-  ask is cut during step 1, erase R[1], leaves GARBAGE
+  ask is cut during step 2, program R[1][0] 1, leaves GARBAGE
 power on
   read 2 of boot, R[1][0], shows GARBAGE
   boot returns NOTHING_TO_DO

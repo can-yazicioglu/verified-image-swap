@@ -155,7 +155,8 @@ pub fn head() -> String {
         of n sectors with U units each.\n\
         \n\
         states      what the flash can hold when the power comes on\n\
-        cuts        all ways to cut the runs that start in these states\n\
+        cuts        all ways to cut the runs that start in these states, counted and\n\
+                    not made one by one\n\
         step        cuts until the library starts a step that is not allowed\n\
         order       cuts until a boot returns with the images in the wrong order\n\
         lost        cuts until a boot returns and an image is lost\n\

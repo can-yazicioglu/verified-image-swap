@@ -58,10 +58,10 @@ const FILES: [(Layout, Contract, Failure, &str); 6] = [
         Layout::L3,
         Contract::C3,
         Failure::ImageLost,
-        "Two power cuts hit two requests. After the first one the pointer can read differently \
-         every time, and after the second one so can the number at the beginning of a log. At \
-         the next boot the pointer names this log, and the number says that the first copy is \
-         done. Nobody has made that copy, and one image is lost.",
+        "One power cut hits the last mark of a swap. The next boot reads it as set, so nothing is \
+         due, and the application writes a new image to slot B. One boot later the mark reads as \
+         erased. The swap looks unfinished, its last copy is made again, and the new image is \
+         gone.",
     ),
 ];
 

@@ -1,11 +1,12 @@
 //! Layouts that are known to be wrong. They test the search: it has to find what is wrong with each
 //! of them.
 use image_swap::marks::{FlagAndMarks, Marks, TwoLogs};
-use image_swap::{Flash, Swap};
+use image_swap::{Boot, Flash, Swap};
 use power_cuts::case::{Case, Contract, Layout};
 use power_cuts::content::Content;
-use power_cuts::device::{slots, Call, Fault};
+use power_cuts::device::{library, slots, Call, Fault, Program};
 use power_cuts::due::Failure;
+use power_cuts::flash::{SimFlash, Stop};
 use power_cuts::places::{Places, Sector};
 use power_cuts::replay::replay_on;
 use power_cuts::search::{Distance, Findings, Search};
@@ -374,8 +375,7 @@ fn a_flag_that_is_erased_too_early_loses_an_image() {
     }
 }
 
-/// Another way to read the marks does not save L1 where a mark gets one attempt only. It takes one cut
-/// more until an image is lost.
+/// Another way to read the marks does not save L1 where a mark gets one attempt only.
 #[test]
 fn the_last_mark_does_not_save_l1() {
     let find = |case: Case| {
@@ -392,8 +392,69 @@ fn the_last_mark_does_not_save_l1() {
         assert_eq!(find(case), [None, None, None], "{case:?}");
     }
     for case in cases(Layout::L1, Contract::C2) {
-        assert_eq!(find(case), [Some(1), Some(1), Some(2)], "{case:?}");
+        assert_eq!(find(case), [Some(1), Some(1), Some(1)], "{case:?}");
     }
+}
+
+/// The search has to find this fault of a program right after the first power-on, without a cut.
+fn is_found_at_once<P: Program>(wrong: impl Fn(Box<dyn Program>) -> P, fault: Fault) {
+    for layout in [Layout::L1, Layout::L2, Layout::L3] {
+        for case in Case::of_size(layout, Contract::C1, 1) {
+            let places = Places::new(case);
+            let program = wrong(library(&places));
+            let findings = Search::new(&places, &program).run();
+            let at_once = Distance {
+                cuts: 0,
+                power_ons: 1,
+            };
+            let expected = Some((at_once, fault.clone()));
+            assert_eq!(findings.fault, expected, "{case:?}");
+        }
+    }
+}
+
+/// The library, but each boot says that it has swapped the images.
+struct AlwaysSwapped(Box<dyn Program>);
+
+impl Program for AlwaysSwapped {
+    fn format(&self, flash: &mut SimFlash) -> Result<(), Stop> {
+        self.0.format(flash)
+    }
+
+    fn boot(&self, flash: &mut SimFlash) -> Result<Boot, Stop> {
+        self.0.boot(flash).map(|_| Boot::Swapped)
+    }
+
+    fn request(&self, flash: &mut SimFlash) -> Result<(), Stop> {
+        self.0.request(flash)
+    }
+}
+
+#[test]
+fn a_boot_must_not_say_that_it_has_swapped_if_nobody_has_asked() {
+    is_found_at_once(AlwaysSwapped, Fault::WorkWhileIdle);
+}
+
+/// The library, but a request does nothing.
+struct RefusesRequests(Box<dyn Program>);
+
+impl Program for RefusesRequests {
+    fn format(&self, flash: &mut SimFlash) -> Result<(), Stop> {
+        self.0.format(flash)
+    }
+
+    fn boot(&self, flash: &mut SimFlash) -> Result<Boot, Stop> {
+        self.0.boot(flash)
+    }
+
+    fn request(&self, _flash: &mut SimFlash) -> Result<(), Stop> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_request_must_not_be_refused_if_nothing_is_due() {
+    is_found_at_once(RefusesRequests, Fault::RequestRefused);
 }
 
 /// After a cut the flash does nothing more, so no image suffers from this. But a driver can also
@@ -452,7 +513,7 @@ fn a_log_cannot_be_continued_if_there_is_only_one_attempt() {
         .map(keeps_writing);
     let cuts: Vec<_> = found.map(|findings| cuts(&findings)).collect();
     let expected = [
-        [Some(1), Some(1), Some(2)],
+        [Some(1), Some(1), Some(1)],
         [Some(1), Some(2), Some(2)],
         [Some(1), Some(1), Some(1)],
     ];

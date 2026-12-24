@@ -20,7 +20,15 @@ impl Random {
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Unit<const W: usize> {
     data: [u8; W],
-    started: bool,
+    /// What has happened to it since the last complete erase.
+    past: Past,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Past {
+    Erased,
+    Programmed,
+    Cut,
 }
 
 /// A flash that forgets nothing, and stops when a rule is broken.
@@ -30,7 +38,7 @@ struct Device<const W: usize> {
     /// So many steps get through before the next cut.
     steps_left: u32,
     on: bool,
-    /// Whether zeros may be programmed over a unit that still reads as erased (C1).
+    /// Whether zeros may be programmed over a unit that was cut and still reads as erased (C1).
     zero_again: bool,
     /// Whether a cut in a program step can damage the whole sector. This is less than C2 promises.
     wide_damage: bool,
@@ -43,6 +51,20 @@ struct PowerCut;
 impl<const W: usize> Device<W> {
     fn any_bytes(&mut self) -> [u8; W] {
         std::array::from_fn(|_| self.random.below(256) as u8)
+    }
+
+    /// What stands in a unit before the first `format`. It can look like a mark or like a record.
+    fn left_over(&mut self) -> [u8; W] {
+        match self.random.below(4) {
+            0 => [0xff; W],
+            1 => [0; W],
+            2 => {
+                let mut small = [0; W];
+                small[0] = self.random.below(20) as u8;
+                small
+            }
+            _ => self.any_bytes(),
+        }
     }
 
     /// Whether this step gets through. If not, whether it has started, and whether it is complete.
@@ -67,10 +89,8 @@ impl<const W: usize> Device<W> {
             3 => [0; W],
             _ => self.any_bytes(),
         };
-        Unit {
-            data,
-            started: true,
-        }
+        let past = Past::Cut;
+        Unit { data, past }
     }
 }
 
@@ -108,7 +128,7 @@ impl<const W: usize> Flash<W> for Device<W> {
                 Some((_, false)) => self.torn(old, [0xff; W]),
                 _ => Unit {
                     data: [0xff; W],
-                    started: false,
+                    past: Past::Erased,
                 },
             };
         }
@@ -116,9 +136,12 @@ impl<const W: usize> Flash<W> for Device<W> {
     }
 
     fn program(&mut self, sector: u32, unit: u32, data: &[u8; W]) -> Result<(), PowerCut> {
-        let Unit { data: old, started } = self.memory[sector as usize][unit as usize];
+        let Unit { data: old, past } = self.memory[sector as usize][unit as usize];
         let again = self.zero_again && old == [0xff; W] && *data == [0; W];
-        assert!(!started || again, "a step that the contract does not allow");
+        assert!(
+            past == Past::Erased || past == Past::Cut && again,
+            "a step that the contract does not allow"
+        );
         let cut = self.cut();
         if self.wide_damage && matches!(cut, Some((true, false))) && self.random.below(2) == 0 {
             for other in 0..self.memory[0].len() {
@@ -131,7 +154,7 @@ impl<const W: usize> Flash<W> for Device<W> {
             Some((_, false)) => self.torn(old, *data),
             _ => Unit {
                 data: *data,
-                started: true,
+                past: Past::Programmed,
             },
         };
         self.memory[sector as usize][unit as usize] = left;
@@ -255,12 +278,12 @@ fn lives<const W: usize>(count: u64) -> (u32, u32) {
             cuts: 0,
         };
         for _ in 0..sectors {
-            let started = true;
-            let sector = (0..units).map(|_| device.any_bytes());
+            let past = Past::Programmed;
+            let sector = (0..units).map(|_| device.left_over());
             let sector = sector.collect::<Vec<_>>().into_iter();
             device
                 .memory
-                .push(sector.map(|data| Unit { data, started }).collect());
+                .push(sector.map(|data| Unit { data, past }).collect());
         }
         // Any places, until one of them fits.
         let (swap, slots, used) = loop {

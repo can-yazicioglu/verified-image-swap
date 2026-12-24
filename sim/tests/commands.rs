@@ -44,7 +44,7 @@ fn a_replay_gives_one_line_per_file_and_fails_if_one_does_not_come_true() {
     let output = run(&["replay", good, other]);
     assert!(output.status.success());
     let expected = [
-        format!("{good}: image-lost after 2 power cuts and 3 power-ons\n"),
+        format!("{good}: image-lost after 1 power cut and 4 power-ons\n"),
         format!("{other}: forbidden-step after 1 power cut and 2 power-ons\n"),
     ];
     assert_eq!(text(&output), expected.concat());

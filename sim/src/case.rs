@@ -20,7 +20,7 @@ impl Layout {
 /// What the flash promises about a unit on which a program step was started before.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Contract {
-    /// If it still reads ONES, it can be programmed to ZEROS.
+    /// If a cut has hit it and it still reads ONES, it can be programmed to ZEROS.
     C1,
     /// There is no second program step before the next erase.
     C2,
@@ -31,7 +31,8 @@ pub enum Contract {
 impl Contract {
     pub const ALL: [Contract; 3] = [Contract::C1, Contract::C2, Contract::C3];
 
-    /// Whether the library may start to program `written` into this unit.
+    /// Whether the library may start to program `written` into this unit. Nobody programs ONES into a
+    /// mark, so a mark that was started and reads ONES is one that a cut has hit.
     pub fn allows(self, unit: Unit, written: Content) -> bool {
         let retry =
             self == Contract::C1 && unit.content == Content::ONES && written == Content::ZEROS;
@@ -102,12 +103,15 @@ impl Case {
 
     /// Whether the marks have room, and whether the simulation has names for all units.
     pub fn is_possible(&self) -> bool {
+        if !(1..=60).contains(&self.image_sectors) {
+            return false;
+        }
         let room = match self.layout {
             Layout::L1 => self.steps(),
             Layout::L2 => 1,
             Layout::L3 => 2,
         };
-        (1..=60).contains(&self.image_sectors) && (room..=65536).contains(&self.units)
+        (room..=65536).contains(&self.units)
     }
 
     /// Whether the proofs say that this case holds. The search does not use this, it is only

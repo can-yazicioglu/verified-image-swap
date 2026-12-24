@@ -17,6 +17,8 @@ pub struct Played {
     pub after: Vec<Unit>,
     pub events: Vec<Event>,
     pub end: End,
+    /// Whether the application writes a new image to slot B after this boot.
+    pub new_image: bool,
 }
 
 /// Replays a run on the library. Gives the calls of every power-on, or says what is wrong.
@@ -31,6 +33,12 @@ pub fn replay_on(
     places: &Places,
     program: &dyn Program,
 ) -> Result<Vec<Vec<Played>>, String> {
+    let goes_on = |line: &&Line| matches!(line, Line::GoesOn(..));
+    if let (Failure::ForbiddenStep, Some(line)) =
+        (run.failure, run.power_ons.iter().flatten().find(goes_on))
+    {
+        return Err(format!("`{line}` stands after the failure"));
+    }
     let mut device = Device::new(places, program);
     let mut due = Due::at_rest(Order::XY);
     let mut power_ons = Vec::new();
@@ -53,10 +61,19 @@ pub fn replay_on(
             if call == Call::Ask && lines.is_empty() {
                 break;
             }
-            let played = play(&mut device, call, lines, due).map_err(at)?;
+            let mut played = play(&mut device, call, lines, due).map_err(at)?;
             due = due_after(places, &played);
             rest = later;
+            let is_last = number == run.power_ons.len() && rest.is_empty();
+            if failure_of(places, &played).is_some() && !is_last {
+                return Err(at("the file goes on after the failure".into()));
+            }
             let goes_on = matches!(played.end, End::Returned(_));
+            if let (Call::Boot, true, [Line::NewImage, later @ ..]) = (call, goes_on, rest) {
+                write_new_image(&mut device);
+                played.new_image = true;
+                rest = later;
+            }
             calls.push(played);
             if !goes_on {
                 break;
@@ -81,6 +98,16 @@ pub fn replay_on(
 pub fn sector_of<'u>(places: &Places, memory: &'u [Unit], index: usize) -> &'u [Unit] {
     let units = places.case.units as usize;
     &memory[index * units..][..units]
+}
+
+/// The application writes a new image to slot B. It takes over the name of the old one.
+fn write_new_image(device: &mut Device) {
+    let places = device.places;
+    let order = Order::of(places, |index| sector_of(places, &device.memory, index));
+    let order = order.expect("a file ends when an image is lost");
+    let units = places.case.units as usize;
+    let scratch = &mut device.memory[places.index_of(Sector::T) * units..][..units];
+    scratch.copy_from_slice(&order.after_new_image(scratch));
 }
 
 /// Runs one call as its lines say, and checks that all of them come true.
@@ -116,6 +143,7 @@ fn play(device: &mut Device, call: Call, lines: &[Line], due: Due) -> Result<Pla
             after: device.memory.clone(),
             events: device.events.clone(),
             end,
+            new_image: false,
         }),
     }
 }
@@ -125,12 +153,28 @@ fn due_after(places: &Places, played: &Played) -> Due {
     match (call, end) {
         (Call::Boot, End::Returned(reply)) => {
             let order = Order::of(places, |index| sector_of(places, &played.after, index));
-            // If an image is lost, the run goes on as if all were well.
+            // If an image is lost, this is the last call.
             Due::at_rest(order.unwrap_or(due.right_orders(*reply)[0]))
         }
         (Call::Boot, _) => *due,
         (Call::Ask, End::Returned(reply)) => due.after(*reply),
         (Call::Ask, _) => due.after_cut(),
+    }
+}
+
+/// The failure with which this call ends, if it does.
+fn failure_of(places: &Places, played: &Played) -> Option<Failure> {
+    let reply = match (&played.end, played.call) {
+        (End::Forbidden, _) => return Some(Failure::ForbiddenStep),
+        (End::Returned(reply), Call::Boot) => *reply,
+        _ => return None,
+    };
+    match Order::of(places, |index| sector_of(places, &played.after, index)) {
+        None => Some(Failure::ImageLost),
+        Some(order) => {
+            let is_right = played.due.right_orders(reply).contains(&order);
+            (!is_right).then_some(Failure::WrongOrder)
+        }
     }
 }
 
@@ -141,34 +185,22 @@ fn check_end(
     last: &Played,
     lost: Option<Sector>,
 ) -> Result<(), String> {
-    let units = |index| sector_of(places, &last.after, index);
-    let order = Order::of(places, units);
-    let right_orders = match (&last.end, last.call) {
-        (End::Returned(reply), Call::Boot) => last.due.right_orders(*reply),
-        _ => Vec::new(),
-    };
-    let happens = match failure {
-        Failure::ForbiddenStep => last.end == End::Forbidden,
-        Failure::WrongOrder => {
-            !right_orders.is_empty() && order.is_some_and(|order| !right_orders.contains(&order))
-        }
-        Failure::ImageLost => !right_orders.is_empty() && order.is_none(),
-    };
-    if !happens {
+    if failure_of(places, last) != Some(failure) {
         return Err(format!("the run does not end with the failure {failure}"));
     }
-    match (failure, lost) {
-        (Failure::ImageLost, None) => Err("the file does not say which sector is lost".into()),
-        (Failure::ImageLost, Some(sector)) => {
+    match (failure, &last.end, lost) {
+        (Failure::ImageLost, _, None) => Err("the file does not say which sector is lost".into()),
+        (Failure::ImageLost, End::Returned(reply), Some(sector)) => {
             let index = places.index_of(sector);
-            let is_wrong = |order: &Order| order.is_wrong(places, index, units(index));
-            match right_orders.iter().any(is_wrong) {
+            let held = sector_of(places, &last.after, index);
+            let is_wrong = |order: &Order| order.is_wrong(places, index, held);
+            match last.due.right_orders(*reply).iter().any(is_wrong) {
                 true => Ok(()),
                 false => Err(format!("{sector} is as it should be")),
             }
         }
-        (_, None) => Ok(()),
-        (_, Some(sector)) => Err(format!("`lost {sector}` does not belong here")),
+        (_, _, None) => Ok(()),
+        (_, _, Some(sector)) => Err(format!("`lost {sector}` does not belong here")),
     }
 }
 

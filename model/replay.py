@@ -20,6 +20,7 @@ from .flash import (
     Contract,
     Unit,
     image_sector,
+    is_part_of,
 )
 from .graph import EXCHANGED, FORBIDDEN, LOST, ORDER
 from .layouts import ASKED, LAYOUTS, NOTHING_TO_DO, SWAPPED, Swap
@@ -38,7 +39,8 @@ def expect(is_right: bool, what: str) -> None:
 
 
 class Line(NamedTuple):
-    """A line for a call. `number` counts the steps, or the reads for "read"."""
+    """A line for a call. `number` counts the steps, or the reads for "read". A new
+    image stands between the two calls, and its line is read as if it was one."""
 
     kind: str
     call: str
@@ -61,7 +63,10 @@ PATTERNS = {
     "starts": rf"{CALL} starts {STEP}, not allowed",
     "goes on": rf"{CALL} goes on after {STEP}, not allowed, {LEAVES}",
     "read": rf"read (?P<number>{NUMBER}) of {CALL}, (?P<what>\S+), shows (?P<contents>{CONTENT})",
+    "new image": r"(?P<call>new image) in (?P<what>B)",
 }
+# What can happen after a power-on, in this order.
+IN_TURN = ["boot", "new image", "ask"]
 
 
 def read_line(text: str) -> Line:
@@ -240,6 +245,16 @@ class Images:
         self.rest, self.right = order, {order}  # a request that was cut is settled now
         return ""
 
+    def replace_b(self) -> None:
+        """A new image is written to slot B and takes over the name of the old one. By
+        name the slot holds the same as before. What T holds of the old one is garbage."""
+        order, scratch = self.order(), self.flash.sectors["T"]
+        if order is None:
+            raise Mismatch("a new image is written only when both images are complete")
+        for unit, held in enumerate(scratch):
+            if is_part_of(held.content, order[1]):
+                scratch[unit] = Unit(GARBAGE, True)
+
     def is_wrong(self, name: str) -> bool:
         """Whether a slot sector is wrong in an order that would be right."""
         held = self.flash.sectors.get(name)
@@ -250,11 +265,14 @@ def replay(lines: Sequence[str], told: list[str], swap: Swap | None = None) -> s
     """Repeat a run, and tell every step in `told`. Gives a line that sums it up.
 
     Every cut, every result and every read of a shaky unit must be the one in the
-    file, every forbidden step must be named there, and the failure at the end
-    must come true. Otherwise there is a Mismatch. Without `swap` the layout is
-    the one of section 3.
+    file, every forbidden step must be named there, a new image must be possible
+    where it stands, and the failure at the end must come true. Otherwise there is
+    a Mismatch. Without `swap` the layout is the one of section 3.
     """
     header, blocks = read_run(lines)
+    carries_on = any(line.kind == "goes on" for block in blocks for line in block)
+    ends_there = header["failure"] == FORBIDDEN and carries_on
+    expect(not ends_there, "a file ends with its failure, here a step that is not allowed")
     try:
         swap = swap or LAYOUTS[header["layout"]](int(header["n"]), int(header["U"]))
     except ValueError as reason:
@@ -268,14 +286,19 @@ def replay(lines: Sequence[str], told: list[str], swap: Swap | None = None) -> s
     for number, block in enumerate(blocks, start=1):
         expect(end in ("", "cut"), "the file goes on after the failure")
         told.append(f"power on, time {number}")
-        calls = list(dict.fromkeys(line.call for line in block))
-        expect(calls in (["boot"], ["boot", "ask"]), "every power-on needs boot(), then ask()")
-        in_turn = sorted(block, key=lambda line: calls.index(line.call))
-        expect(block == in_turn, "the lines of boot() come before those of ask()")
+        calls = [line.call for line in block]
+        in_turn = sorted(calls, key=IN_TURN.index)
+        expect("boot" in calls, "every power-on needs boot()")
+        expect(calls == in_turn, "the lines of boot() come first, then a new image, then ask()")
+        expect(calls.count("new image") < 2, "there can be only one new image after each boot()")
         end = ""
-        for call in calls:
+        for call in dict.fromkeys(calls):
             expect(not end, "the file goes on after a cut or after the failure")
-            end = repeat_call(flash, images, swap, call, [x for x in block if x.call == call])
+            if call == "new image":
+                told.append("  new image in B")
+                images.replace_b()
+            else:
+                end = repeat_call(flash, images, swap, call, [x for x in block if x.call == call])
         cuts += end == "cut"
     expect(end == header["failure"], f"the run ends with '{end}', not with '{header['failure']}'")
     if end == LOST:

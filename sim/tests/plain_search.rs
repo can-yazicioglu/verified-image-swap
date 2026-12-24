@@ -145,6 +145,23 @@ fn images_are_complete(places: &Places, memory: &[Unit]) -> bool {
     slots.contains(&contents) && !held.iter().any(|unit| unit.shaky)
 }
 
+/// The flash after the application has written a new image to slot B, which gets the names of the old
+/// one. So all that changes is what the scratch sector still holds of the old one.
+fn with_new_image(places: &Places, memory: &[Unit]) -> Option<Vec<Unit>> {
+    let sector = (places.case.image_sectors * places.case.units) as usize;
+    let (in_slot_b, scratch) = (&memory[sector..2 * sector], 2 * sector);
+    let old: HashSet<Content> = in_slot_b.iter().map(|unit| unit.content).collect();
+    let mut memory = memory.to_vec();
+    let mut is_another = false;
+    for unit in &mut memory[scratch..][..places.case.units as usize] {
+        if old.contains(&unit.content) {
+            unit.content = Content::GARBAGE;
+            is_another = true;
+        }
+    }
+    is_another.then_some(memory)
+}
+
 /// Where the runs from one power-on state can lead to.
 #[derive(Default)]
 struct Reached {
@@ -189,8 +206,13 @@ fn run_all(device: &mut Device, call: Call, state: &[Unit], reached: &mut Reache
             again(step, Cut::After);
         }
         if let (End::Returned(_), Call::Boot) = (&end, call) {
-            reached.image_lost |= !images_are_complete(places, &after);
             run_all(device, Call::Ask, &after, reached);
+            if !images_are_complete(places, &after) {
+                reached.image_lost = true;
+            } else if let Some(state) = with_new_image(places, &after) {
+                run_all(device, Call::Ask, &state, reached);
+                reached.without_a_cut.insert(state);
+            }
         } else if places.case.contract != Contract::C3 {
             assert_eq!(end, End::Returned(Reply::Asked));
         }

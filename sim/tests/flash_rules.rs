@@ -254,12 +254,12 @@ fn a_unit_can_be_programmed_once_after_an_erase() {
     }
 }
 
-/// The one point in which C1 and C2 differ: zeros over a started unit that still reads ONES.
+/// The one point in which C1 and C2 differ: zeros over a unit that was cut and still reads ONES.
 #[test]
 fn only_c1_allows_a_second_attempt_and_only_with_zeros_over_ones() {
     for contract in Contract::ALL {
         for left in [ONES, GARBAGE, SEVEN, ZEROS] {
-            for written in [ZEROS, SEVEN, ONES] {
+            for written in [ZEROS, SEVEN] {
                 let unit = started(left);
                 let retry = contract == Contract::C1 && left == ONES && written == ZEROS;
                 assert_eq!(
@@ -284,6 +284,16 @@ fn only_c1_allows_a_second_attempt_and_only_with_zeros_over_ones() {
             }
         }
     }
+}
+
+/// `Contract::allows` cannot tell ones that somebody has programmed from those that a cut has left.
+#[test]
+#[should_panic(expected = "a mark is programmed with ONES")]
+fn nobody_programs_ones_into_a_mark() {
+    let mut bench = Bench::new(Contract::C1);
+    bench.erase_marks();
+    let m = bench.number(Sector::M);
+    let _ = bench.with(Plan::default(), |flash| flash.program(m, 0, &ONES.0));
 }
 
 #[test]

@@ -22,7 +22,8 @@ LINES = {
 def write_run(run: Run) -> list[str]:
     """The lines of a written run."""
     swap = run.cell.swap
-    begins = [i for i, event in enumerate(run.events) if event.kind in ("boot", "ask")]
+    parts = "boot", "new image", "ask"
+    begins = [i for i, event in enumerate(run.events) if event.kind in parts]
     power_ons = sum(run.events[i].kind == "boot" for i in begins)
     lines = [
         f"# {run.failure.text}",
@@ -35,6 +36,9 @@ def write_run(run: Run) -> list[str]:
         "",
     ]
     for begin, end in zip(begins, [*begins[1:], len(run.events)], strict=True):
+        if run.events[begin].kind == "new image":
+            lines.append("  new image in B")
+            continue
         if run.events[begin].kind == "boot":
             lines.append("power on")
         lines += write_call(run.cell, run.events[begin:end])

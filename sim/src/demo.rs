@@ -10,11 +10,14 @@ use crate::flash::{Cut, Event, Op};
 use crate::places::{Places, Sector};
 use crate::replay::{replay, sector_of, Played};
 use crate::written::{name, wrap, Line, WrittenRun};
+use std::ops::Range;
 
 /// The story fits a terminal of this many columns.
 const WIDTH: usize = 80;
 /// What a call does stands to the right of its name.
 const INDENT: usize = 11;
+/// What the story calls each image that the application writes later on.
+const LATER_IMAGES: [char; 4] = ['Z', 'V', 'W', 'U'];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Style {
@@ -29,6 +32,8 @@ pub fn tell(run: &WrittenRun, colours: bool) -> Result<String, String> {
     let places = Places::new(run.case);
     let mut story = Story {
         places: &places,
+        letters: ['X', 'Y'],
+        new_images: 0,
         colours,
         text: String::new(),
     };
@@ -48,6 +53,10 @@ pub fn tell(run: &WrittenRun, colours: bool) -> Result<String, String> {
 
 struct Story<'a> {
     places: &'a Places,
+    /// The names of `Image::X` and `Image::Y`. A new image takes over the content of the old one, but
+    /// here it gets a letter of its own.
+    letters: [char; 2],
+    new_images: usize,
     colours: bool,
     text: String,
 }
@@ -64,7 +73,7 @@ impl Story<'_> {
         self.line(Style::Strong, &title);
         self.line(Style::Strong, &"=".repeat(title.len()));
         let layout = match run.case.layout {
-            Layout::L1 => "L1, one mark a copy and a flag",
+            Layout::L1 => "L1, one mark per copy and a flag",
             Layout::L2 => "L2, three records in turn",
             Layout::L3 => "L3, two logs and a pointer",
         };
@@ -93,21 +102,28 @@ impl Story<'_> {
              one, or it copies the wrong image. So it keeps marks in flash:",
         );
         self.blank();
+        let around = format!(
+            "After {} comes 0 again, when the last copy is done.",
+            3 * run.case.image_sectors
+        );
         let marks: &[&str] = match run.case.layout {
             Layout::L1 => &[
                 "F           the flag. The marks count only while it is set.",
                 "M           one mark for each copy that is done.",
                 "A mark that reads as erased is not set. Everything else counts as set.",
                 "A boot goes on at the first mark that is not set, and does not look further.",
+                "If all marks are set, the swap is complete.",
             ],
             Layout::L2 => &[
                 "R[0] R[1] R[2]   three records, written in turn. Each one is a number:",
                 "0 = nothing is due, 1 = a swap is due, 2 = one copy is done, and so on.",
                 "The newest record is the one that follows from the record before it.",
+                &around,
             ],
             Layout::L3 => &[
                 "G[0] G[1]   two logs. A log begins with the number of copies that were done",
                 "            when it was opened. Then it has a mark for each copy after that.",
+                "            If its first unit holds no such number, nothing is due.",
                 "H           the pointer. If it is set, log 1 counts, otherwise log 0.",
             ],
         };
@@ -116,22 +132,29 @@ impl Story<'_> {
         }
         self.paragraph(match run.case.contract {
             Contract::C1 => {
-                "The flash allows one program step on a unit after each erase, and one exception. \
-                 A unit that still reads as erased can be set again."
+                "A unit is the smallest piece of flash that can be programmed. This flash allows \
+                 one program step on it after each erase, and one exception. A unit that a cut has \
+                 hit can be set again if it still reads as erased."
+            }
+            Contract::C2 if run.failure == Failure::ForbiddenStep => {
+                "A unit is the smallest piece of flash that can be programmed. This flash allows \
+                 one program step on it after each erase. There is no second attempt, not even if \
+                 the power was cut during the first one. What a second attempt does is left open, \
+                 so this run ends with it."
             }
             Contract::C2 => {
-                "The flash allows one program step on a unit after each erase. There is no second \
-                 attempt, not even if the power was cut during the first one."
+                "A unit is the smallest piece of flash that can be programmed. This flash allows \
+                 one program step on it after each erase. There is no second attempt, not even if \
+                 the power was cut during the first one. What a second attempt does is left open. \
+                 This run shows one way in which it goes wrong."
             }
             Contract::C3 => {
-                "The flash allows one program step on a unit after each erase. A unit on which the \
-                 power was cut can read differently every time, until the next erase."
+                "A unit is the smallest piece of flash that can be programmed. This flash allows \
+                 one program step on it after each erase. A unit on which the power was cut can read \
+                 differently every time, until the next erase."
             }
         });
-        self.paragraph(
-            "A unit is the smallest piece of flash that can be programmed. Each sign in the \
-             brackets below stands for one unit:",
-        );
+        self.paragraph("Each sign in the brackets below stands for one unit:");
         self.blank();
         self.line(
             Style::Plain,
@@ -167,7 +190,33 @@ impl Story<'_> {
                 Call::Ask => "  request",
             };
             self.text.replace_range(begin..begin + name.len(), name);
+            if played.new_image {
+                self.new_image(played);
+            }
         }
+    }
+
+    /// The application writes to slot B after a boot.
+    fn new_image(&mut self, played: &Played) {
+        let order = Order::of(self.places, |index| {
+            sector_of(self.places, &played.after, index)
+        });
+        let image = order.expect("no image is lost before").in_slot_b();
+        let old = self.letter(image);
+        let new = LATER_IMAGES[self.new_images % LATER_IMAGES.len()];
+        self.letters[image as usize] = new;
+        self.new_images += 1;
+        self.blank();
+        let begin = self.text.len();
+        self.deed(
+            Style::Plain,
+            &format!(
+                "The application writes a new image, {new}. What T still holds of {old} shows as \
+                 garbage from now on."
+            ),
+        );
+        let name = "  slot B";
+        self.text.replace_range(begin..begin + name.len(), name);
     }
 
     /// What one call reads and does. `last` is the last thing that the file says about it.
@@ -366,27 +415,43 @@ impl Story<'_> {
         self.blank();
         if let End::Returned(reply) = last.end {
             let order = last.due.right_orders(reply)[0];
-            let (a, b) = (order.in_slot_a(), order.in_slot_b());
+            let [a, b] = [order.in_slot_a(), order.in_slot_b()].map(|image| self.letter(image));
             self.line(
                 Style::Plain,
-                &format!("    Slot A should hold image {a:?} now, and slot B image {b:?}."),
+                &format!("    Slot A should hold image {a} now, and slot B image {b}."),
             );
             let mut missing = [Image::X, Image::Y].into_iter();
             let missing = missing.find(|&image| !self.is_complete(image, &last.after));
             let lost = match missing {
-                Some(image) => format!("    No slot holds a complete image {image:?} any more."),
+                Some(image) => {
+                    let image = self.letter(image);
+                    format!("    No slot holds a complete image {image} any more.")
+                }
                 None => "    Each image is complete, but in the wrong slot.".to_string(),
             };
             self.line(Style::Alarm, &lost);
+            let slot_a = 0..self.places.case.image_sectors as usize;
+            let mut orders = [Order::XY, Order::YX].into_iter();
+            let start = match orders.find(|&o| self.are_right(o, slot_a.clone(), &last.after)) {
+                Some(o) => format!(
+                    "    The device starts image {}.",
+                    self.letter(o.in_slot_a())
+                ),
+                None => "    Slot A holds no complete image, and the device starts what is there."
+                    .to_string(),
+            };
+            self.line(Style::Alarm, &start);
         } else {
             let text =
                 "    The flash promises nothing about what comes now. The device cannot tell.";
             self.line(Style::Alarm, text);
         }
-        self.paragraph(&format!("In short: {}", run.comment.join(" ")));
+        if !run.comment.is_empty() {
+            self.paragraph(&format!("In short: {}", run.comment.join(" ")));
+        }
         self.paragraph(
             "The compiled library has just done all of this, on a simulated flash. The folder \
-             counterexamples has six more runs, for example:",
+             counterexamples has more runs, for example:",
         );
         self.blank();
         let other = match (self.places.case.layout, self.places.case.image_sectors) {
@@ -398,21 +463,35 @@ impl Story<'_> {
             Style::Plain,
             &format!("    make demo RUN=counterexamples/{other}.txt"),
         );
-        self.paragraph("To see which layouts get through every cut: make check");
+        self.paragraph(
+            "L3 survives any finite number of cuts under C2, which means that a unit that was cut \
+             reads the same every time and that nothing else changes. To check the proof, in seconds: \
+             make verify",
+        );
+        self.paragraph(
+            "To cut the power at every step of all three layouts, in minutes: make check",
+        );
+    }
+
+    fn letter(&self, image: Image) -> char {
+        self.letters[image as usize]
     }
 
     /// Whether one of the slots holds this image.
     fn is_complete(&self, image: Image, memory: &[Unit]) -> bool {
         let n = self.places.case.image_sectors as usize;
-        let is_right = |order: Order, index: usize| {
-            !order.is_wrong(self.places, index, sector_of(self.places, memory, index))
-        };
         [Order::XY, Order::YX]
             .into_iter()
             .any(|order| match order.in_slot_a() == image {
-                true => (0..n).all(|index| is_right(order, index)),
-                false => (n..2 * n).all(|index| is_right(order, index)),
+                true => self.are_right(order, 0..n, memory),
+                false => self.are_right(order, n..2 * n, memory),
             })
+    }
+
+    /// Whether these sectors hold what they hold in this order.
+    fn are_right(&self, order: Order, mut sectors: Range<usize>, memory: &[Unit]) -> bool {
+        sectors
+            .all(|index| !order.is_wrong(self.places, index, sector_of(self.places, memory, index)))
     }
 
     /// Every sector as a row of units, first the data and then the marks.
@@ -427,7 +506,7 @@ impl Story<'_> {
                 let units = &sector_of(self.places, memory, index)[..used];
                 let symbols = (0..)
                     .zip(units)
-                    .map(|(unit, &held)| symbol(sector, unit, held));
+                    .map(|(unit, &held)| self.symbol(sector, unit, held));
                 let symbols = symbols.collect::<Vec<_>>().join(" ");
                 let sector = format!("    {} [{symbols}]", self.short(sector));
                 if row.len() + sector.len() > WIDTH {
@@ -437,6 +516,21 @@ impl Story<'_> {
                 row.push_str(&sector);
             }
             self.line(Style::Plain, &row);
+        }
+    }
+
+    /// One character for a unit, or a number.
+    fn symbol(&self, sector: Sector, unit: u32, held: Unit) -> String {
+        match held.content {
+            _ if held.shaky => "~".to_string(),
+            Content::ONES if held.started && !sector.is_data() => "!".to_string(),
+            Content::ONES => ".".to_string(),
+            Content::GARBAGE => "?".to_string(),
+            content => match content.in_image() {
+                Some((image, ..)) => self.letter(image).to_string(),
+                None if sector.holds_number(unit) => name(sector, unit, content),
+                None => "#".to_string(),
+            },
         }
     }
 
@@ -538,21 +632,6 @@ fn unit_name(sector: Sector, unit: u32) -> String {
     match sector {
         Sector::R(_) => sector.to_string(),
         _ => format!("{sector}[{unit}]"),
-    }
-}
-
-/// One character for a unit, or a number.
-fn symbol(sector: Sector, unit: u32, held: Unit) -> String {
-    match held.content {
-        _ if held.shaky => "~".to_string(),
-        Content::ONES if held.started && !sector.is_data() => "!".to_string(),
-        Content::ONES => ".".to_string(),
-        Content::GARBAGE => "?".to_string(),
-        content => match content.in_image() {
-            Some((image, ..)) => format!("{image:?}"),
-            None if sector.holds_number(unit) => name(sector, unit, content),
-            None => "#".to_string(),
-        },
     }
 }
 

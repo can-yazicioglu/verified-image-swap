@@ -18,8 +18,9 @@
 //! ```
 //!
 //! Every power-on is a list of [`Line`]s. Erases and program steps are counted from 1 in each call,
-//! and reads as well. A unit is written as `M[0]` or `A[0][2]`, and the data of the first images as
-//! `X[0][2]` and `Y[0][2]`, both with the sector first.
+//! and reads as well. A unit is written as `M[0]` or `A[0][2]`, and the data of the two images as
+//! `X[0][2]` and `Y[0][2]`, both with the sector first. A new image takes over the name of the one that
+//! it replaces.
 use crate::case::{Case, Contract, Layout};
 use crate::content::Content;
 use crate::device::{Call, Reply};
@@ -41,6 +42,8 @@ pub enum Line {
         shows: Content,
     },
     Returns(Call, Reply),
+    /// After a boot the application writes a new image to slot B.
+    NewImage,
     /// The power is cut at this step.
     IsCut(Call, u32, Op, Cut),
     /// The step is not allowed, and the run stops there.
@@ -60,7 +63,7 @@ impl Line {
             | Line::IsCut(call, ..)
             | Line::Starts(call, ..)
             | Line::GoesOn(call, ..) => Some(*call),
-            Line::Lost(_) => None,
+            Line::NewImage | Line::Lost(_) => None,
         }
     }
 }
@@ -163,7 +166,7 @@ impl Header {
         };
         match case.is_possible() {
             true => Ok(case),
-            false => Err("the layout does not fit into sectors of this size".to_string()),
+            false => Err("n or U is too small or too large".to_string()),
         }
     }
 }
@@ -195,6 +198,7 @@ fn parse_line(line: &str, places: &Places) -> Result<Line, String> {
             .collect()
     };
     match (&words[..], &parts[1..]) {
+        (["new", "image", "in", "B"], []) => Ok(Line::NewImage),
         (["lost", sector], []) => {
             let sector = parse_sector(sector, places).ok_or_else(unknown)?;
             Ok(Line::Lost(sector))
@@ -357,6 +361,7 @@ impl fmt::Display for Line {
                 )
             }
             Line::Returns(call, reply) => write!(f, "{call} returns {reply}"),
+            Line::NewImage => write!(f, "new image in B"),
             Line::IsCut(call, step, op, Cut::Before) => {
                 write!(f, "{call} is cut before step {step}, {op}")
             }

@@ -48,6 +48,11 @@ def image_sector(image: str, i: int, units: int) -> Sector:
     return tuple(Unit(f"{image}[{i}][{u}]", True) for u in range(units))
 
 
+def is_part_of(content: Content, image: str) -> bool:
+    """Whether the content is a unit of this image."""
+    return str(content).startswith(f"{image}[")
+
+
 def write_unit(sector: Sector, unit: int, content: Content) -> Sector:
     """The sector after one unit got a content. The unit counts as started."""
     return sector[:unit] + (Unit(content, True),) + sector[unit + 1 :]
@@ -57,11 +62,15 @@ class Contract(NamedTuple):
     """What the flash promises: one line of the table of contracts."""
 
     name: str
-    zeros_over_ones: bool  # ZEROS may go over a started unit that still reads ONES
+    zeros_over_ones: bool  # ZEROS may go over a unit that was cut and still reads ONES
     cut_units_are_shaky: bool
 
     def allows(self, unit: Unit, value: Content) -> bool:
-        """Whether a program step with this value may be started on the unit."""
+        """Whether a program step with this value may be started on the unit.
+
+        No layout programs ONES into a mark, see `Recorder.program`. So a mark that was
+        started and reads ONES is one that a cut has hit.
+        """
         if not unit.started:
             return True
         return self.zeros_over_ones and unit.content == ONES and value == ZEROS

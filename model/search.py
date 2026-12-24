@@ -187,7 +187,7 @@ def shortest_run(swap: Swap, contract: Contract, kind: str) -> Run | None:
             cuts += is_cut
             if event:
                 power_ons += event.kind == "boot"
-                steps += event.kind not in ("boot", "ask", "returns")
+                steps += event.kind not in ("boot", "new image", "ask", "returns")
             is_wanted = not isinstance(target, Failure) or target.kind == kind
             if cuts <= most_cuts and is_wanted and target not in origin:
                 new_cost, number = (cuts, power_ons, steps), next(numbers)

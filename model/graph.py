@@ -1,8 +1,8 @@
 """The graph of all runs of one layout, under one contract, at one size.
 
 A node is the flash, the order of the images that is due, and a place in the
-program. An edge is one step, one power cut or one return. The rules of section 4
-are checked on the way.
+program. An edge is one step, one power cut, one return or one new image. The
+rules of section 4 are checked on the way.
 """
 
 from __future__ import annotations
@@ -18,8 +18,10 @@ from .flash import (
     Content,
     Contract,
     PowerCuts,
+    Unit,
     filled,
     image_sector,
+    is_part_of,
     write_unit,
 )
 from .layouts import ALREADY_DUE, ASKED, NOTHING_TO_DO, SWAPPED, Swap
@@ -57,7 +59,7 @@ class Due(NamedTuple):
 
 # Places in the program. All other places are entries of the call book.
 POWER_ON = -1
-BOOTED = -2  # boot() has returned, and the application may call ask()
+BOOTED = -2  # boot() has returned, and a new image and ask() can follow
 
 Node = tuple[State, Due, int]
 # Whether a program step is allowed, and the numbers of the contents that it can
@@ -76,9 +78,9 @@ class Failure(NamedTuple):
 class Event(NamedTuple):
     """What happens on an edge. Written runs are made from it.
 
-    `kind` is "boot" or "ask" when a call begins, "done" for an allowed step that
-    was completed, or one of the words for a line in section 7: "returns",
-    "during", "after", "starts" and "goes on".
+    `kind` is "boot" or "ask" when a call begins, "new image" when one is written to
+    slot B, "done" for an allowed step that was completed, or one of the words for a
+    line in section 7: "returns", "during", "after", "starts" and "goes on".
     """
 
     kind: str
@@ -108,6 +110,7 @@ class Cell:
         self.slots = [f"{slot}[{i}]" for slot in "AB" for i in range(swap.n)]
         self.names = [*self.slots, "T", *swap.marks()]
         places = {name: place for place, name in enumerate(self.names)}
+        self.scratch = places["T"]
         self.table = SectorTable()
         self.book = CallBook(swap, places, self.table, self.cuts)
         self.clean = self.table.number(filled(ONES, swap.units, started=False))
@@ -120,9 +123,10 @@ class Cell:
             for order in EXCHANGED
         }
         self.orders = {slots: order for order, slots in self.complete.items()}
-        # Every result of a step is worked out once and then looked up.
+        # Every result of a step or of a new image is worked out once and then looked up.
         self.erased: dict[tuple[int, int], list[int]] = {}
         self.programmed: dict[tuple[int, int, int, Content], Outcome] = {}
+        self.outdated: dict[tuple[int, str], int] = {}
 
     def start(self) -> Node:
         """The first power-on: garbage everywhere but in the slots, then format()."""
@@ -155,6 +159,29 @@ class Cell:
             for course in calls.ask:
                 asked = due._replace(request="cut")  # until it is complete
                 yield False, Event("ask", value=course), (state, asked, course.first)
+            # When T holds nothing of the old image, a new one makes no difference and is left out.
+            # This also rules out a second one. The edge comes last, so that a shortest run has
+            # no new image without need.
+            renewed = self.with_new_image(state)
+            if renewed != state:
+                yield False, Event("new image"), (renewed, due, BOOTED)
+
+    def with_new_image(self, state: State) -> State:
+        """The state after a new image was written to slot B. It takes over the name of
+        the old one, so only what T still holds of the old one changes. Unless both
+        images are complete, no new one is written, and the state stays as it is."""
+        order = self.order(state)
+        if order is None:
+            return state
+        key = state[self.scratch], order[1]
+        if key not in self.outdated:
+            number, replaced = key
+            sector = tuple(
+                Unit(GARBAGE, True) if is_part_of(unit.content, replaced) else unit
+                for unit in self.table.sector(number)
+            )
+            self.outdated[key] = self.table.number(sector)
+        return put(state, self.scratch, self.outdated[key])
 
     def members(self, group: Group) -> list[int]:
         """The numbers of all sector contents in a group."""

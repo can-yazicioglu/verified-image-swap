@@ -260,6 +260,12 @@ fn a_wrong_line_does_not_come_true() {
         ),
         // The contract allows this step.
         ("contract C2", "contract C1", "power on 3"),
+        // Such a file ends with the first step that is not allowed.
+        (
+            "boot starts step 5, program M[0] ZEROS, not allowed",
+            "boot goes on after step 5, program M[0] ZEROS, not allowed, leaves ONES",
+            "stands after the failure",
+        ),
     ];
     for (old, new, expected) in changes {
         let text = EXAMPLE.replacen(old, new, 1);
@@ -317,6 +323,11 @@ fn a_wrong_line_does_not_come_true() {
             "read 5 of ask, R[1][0], shows GARBAGE",
             "power on 3",
         ),
+        (
+            "  lost B[0]\n",
+            "power on\n  boot returns NOTHING_TO_DO\n  lost B[0]\n",
+            "power on 3: the file goes on after the failure",
+        ),
     ] {
         let text = shaky.replacen(old, new, 1);
         assert_ne!(text, shaky, "{old}");
@@ -325,6 +336,43 @@ fn a_wrong_line_does_not_come_true() {
             .unwrap_err();
         assert!(error.contains(expected), "`{new}` gives: {error}");
     }
+}
+
+/// The application writes a new image after a boot that has left two complete images, and once.
+#[test]
+fn a_new_image_in_a_wrong_place_is_noticed() {
+    let (_, renewed) = all_files()
+        .into_iter()
+        .find(|f| f.0 == "L3_C3_image-lost.txt")
+        .unwrap();
+    let line = "  new image in B\n";
+    let boot = "  boot returns NOTHING_TO_DO\n";
+    let after_ask = format!("  ask returns ASKED\n{line}");
+    let lost = "  boot returns SWAPPED\n  lost B[0]\n";
+    let after_loss = format!("  boot returns SWAPPED\n{line}power on\n{boot}  lost B[0]\n");
+    let does_not_happen = "`new image in B` does not happen";
+    for (old, new, expected) in [
+        // Without the new image the last copy is made twice, which does no harm.
+        (line, "", "does not end with the failure"),
+        (line, &line.repeat(2), does_not_happen),
+        ("  ask returns ASKED\n", &after_ask, does_not_happen),
+        (boot, &format!("{line}{boot}"), "the file does not say so"),
+        (
+            lost,
+            &after_loss,
+            "power on 4: the file goes on after the failure",
+        ),
+    ] {
+        let text = renewed.replacen(old, new, 1);
+        assert_ne!(text, renewed, "{old}");
+        let error = replay(&WrittenRun::parse(&text).unwrap())
+            .map(|_| ())
+            .unwrap_err();
+        assert!(error.contains(expected), "`{new}` gives: {error}");
+    }
+    let text = renewed.replacen("in B", "in A", 1);
+    let error = WrittenRun::parse(&text).unwrap_err();
+    assert!(error.contains("cannot read `new image in A`"), "{error}");
 }
 
 /// The largest sectors that the format allows. A boot that copies them is long, but it ends.
@@ -364,10 +412,13 @@ fn text_that_is_no_run_is_refused_with_the_number_of_the_line() {
             "program M[+0] ZEROS, leaves",
             "line 12: cannot read",
         ),
+        ("U 3", "U 2", "line 8: n or U is too small or too large"),
+        ("U 3", "U 65537", "line 8: n or U is too small or too large"),
+        ("n 1\n", "n 0\n", "line 8: n or U is too small or too large"),
         (
-            "U 3",
-            "U 2",
-            "line 8: the layout does not fit into sectors of this size",
+            "n 1\n",
+            "n 4294967295\n",
+            "line 8: n or U is too small or too large",
         ),
         ("n 1\n", "", "line 7: the line `n ..` is missing"),
         (

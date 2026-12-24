@@ -85,27 +85,47 @@ impl Search<'_> {
             };
             let mut lines = self.lines_to_reply(Call::Boot, reply);
             let due = due.and(self.order(boot.after)).map(Due::at_rest);
-            if !is_cut && self.is_same(to, boot.after, due) {
-                return (lines, boot.after);
+            if let Some((more, state)) = self.lines_after_boot(boot.after, due, to, is_cut) {
+                lines.extend(more);
+                return (lines, state);
             }
-            let mut asks = Runs::new(Call::Ask, boot.after);
-            while let Some(ask) = self.next_run(&mut asks).expect(NO_LOOK) {
-                let cut = self.lines_to_cut(Call::Ask, due.map(Due::after_cut), to);
-                if let Some((more, state)) = cut.filter(|_| is_cut) {
+            if let Some(renamed) = self.with_new_image(boot.after, due) {
+                if let Some((more, state)) = self.lines_after_boot(renamed, due, to, is_cut) {
+                    lines.push(Line::NewImage);
                     lines.extend(more);
                     return (lines, state);
-                }
-                let Some(reply) = ask.reply else {
-                    continue;
-                };
-                let due = due.map(|due| due.after(reply));
-                if !is_cut && self.is_same(to, ask.after, due) {
-                    lines.extend(self.lines_to_reply(Call::Ask, reply));
-                    return (lines, ask.after);
                 }
             }
         }
         unreachable!("the search has found a way");
+    }
+
+    /// The same for what the application does after a boot: it asks for a swap, or it does not.
+    fn lines_after_boot(
+        &mut self,
+        state: State,
+        due: Option<Due>,
+        to: Key,
+        is_cut: bool,
+    ) -> Option<(Vec<Line>, State)> {
+        if !is_cut && self.is_same(to, state, due) {
+            return Some((Vec::new(), state));
+        }
+        let mut asks = Runs::new(Call::Ask, state);
+        while let Some(ask) = self.next_run(&mut asks).expect(NO_LOOK) {
+            let cut = self.lines_to_cut(Call::Ask, due.map(Due::after_cut), to);
+            if let Some(found) = cut.filter(|_| is_cut) {
+                return Some(found);
+            }
+            let Some(reply) = ask.reply else {
+                continue;
+            };
+            let due = due.map(|due| due.after(reply));
+            if !is_cut && self.is_same(to, ask.after, due) {
+                return Some((self.lines_to_reply(Call::Ask, reply), ask.after));
+            }
+        }
+        None
     }
 
     /// The lines of the first power-on in this state that ends with the failure.
@@ -172,15 +192,16 @@ impl Search<'_> {
         Some(lines)
     }
 
-    /// The lines of the last run up to the first cut that leads to this stage, and the state after
-    /// the cut.
+    /// The lines of the last run up to a cut that leads to this stage, and the state after the cut. A cut
+    /// between two steps comes first. If a step is cut and several can leave the same, it is the last
+    /// one: a program step that was cut may well show what was being written, and an erase hardly.
     fn lines_to_cut(&self, call: Call, due: Option<Due>, to: Key) -> Option<(Vec<Line>, State)> {
         let leads_there = |way: &&Way| self.is_same(to, way.state, due);
         let ways = || self.ways.iter();
         let between_steps = ways()
             .filter(|way| way.moment != Moment::During)
             .find(leads_there);
-        let way = between_steps.or_else(|| ways().find(leads_there))?;
+        let way = between_steps.or_else(|| ways().rev().find(leads_there))?;
         let events = &self.device.events;
         let (step, op, cut) = self.cut(events, way);
         let before = way.event + usize::from(cut == Cut::After);

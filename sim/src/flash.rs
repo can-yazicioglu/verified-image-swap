@@ -66,7 +66,7 @@ impl Fate for NoCuts {
     }
 }
 
-/// Something that happened on the flash. A step that was cut is not listed.
+/// Something that happened on the flash. A step that was cut before its end is not listed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Event {
     Read {
@@ -264,7 +264,12 @@ impl Flash<4> for SimFlash<'_> {
         self.consult(index);
         let at = first + unit as usize;
         let written = Content(*data);
-        let op = Op::Program(self.places.sectors[index], unit, written);
+        let sector = self.places.sectors[index];
+        assert!(
+            sector.is_data() || written != Content::ONES,
+            "a mark is programmed with ONES, and `Contract::allows` counts on this not to happen"
+        );
+        let op = Op::Program(sector, unit, written);
         self.steps += 1;
         let cut = self.fate.power(self.steps, op);
         if cut == Some(Cut::Before) {

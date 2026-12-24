@@ -13,7 +13,7 @@ use crate::content::{Content, Image, Unit};
 use crate::device::{Call, Device, End, Fault, Program, Reply};
 use crate::due::{Due, Failure, Order};
 use crate::flash::{Cut, Event, Op};
-use crate::places::Places;
+use crate::places::{Places, Sector};
 use crate::states::{Map, Sectors, Set, State, ANY_TORN, MOST_SECTORS};
 use crate::torn;
 use real_cuts::CutRuns;
@@ -55,8 +55,9 @@ impl Findings {
     }
 }
 
-/// How often a search has called the library. This is less than once for each state, because states
-/// that differ only in what the library does not read are run together.
+/// How often a search has called the library. In the largest cases this is far less than once for each
+/// state. States that differ only in what a cut erase has left in a sector of marks are run together, as
+/// long as the library does not look at this sector.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Work {
     pub runs: u64,
@@ -231,7 +232,7 @@ impl<'a> Search<'a> {
         distance.cuts == 0 && !self.findings.holds()
     }
 
-    /// Runs a boot from the present state, and a request after it.
+    /// Runs a boot from the present state, and a request after it, with and without a new image before.
     fn visit(&mut self) -> Result<(), LookedInside> {
         let Key { state, due } = self.nodes[self.now as usize].key;
         if due.is_some() && !self.images_matter(state) {
@@ -246,6 +247,10 @@ impl<'a> Search<'a> {
                 let due = self.judge(boot.after, reply, due);
                 self.reach(boot.after, due, 0);
                 ways += self.ask(boot.after, due)?;
+                if let Some(state) = self.with_new_image(boot.after, due) {
+                    self.reach(state, due, 0);
+                    ways += self.ask(state, due)?;
+                }
             } else {
                 self.reach(boot.after, due, 0);
             }
@@ -258,6 +263,16 @@ impl<'a> Search<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The state after the application has written a new image to slot B, if that is another state. No
+    /// new image comes after one was lost.
+    fn with_new_image(&mut self, state: State, due: Option<Due>) -> Option<State> {
+        let index = self.places.index_of(Sector::T);
+        let scratch = self.sectors.units(state.sector(index));
+        let renamed = due?.order.after_new_image(scratch);
+        let renamed = state.with(index, self.sectors.store(&renamed));
+        (renamed != state).then_some(renamed)
     }
 
     /// The application asks after a boot that returned. Gives the number of ways to cut this.

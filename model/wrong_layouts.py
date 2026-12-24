@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any
 
-from .flash import ONES, ZEROS, Content, Flash, Marks
+from .flash import GARBAGE, ONES, ZEROS, Content, Flash, Marks
 from .layouts import NOTHING_TO_DO, SWAPPED, FlagAndMarks, RotatingRecords, TwoLogs
 
 
@@ -44,6 +44,30 @@ class LastMarkCounts(FlagAndMarks):
             if flash.read("M", k) != ONES:
                 done = k + 1
         return done if done < self.steps else None
+
+
+class MarkForTheWholeSwap(FlagAndMarks):
+    """L1 with one more mark behind the others, which says that the swap is complete."""
+
+    def least_units(self) -> int:
+        return self.steps + 1
+
+    def marks(self) -> Marks:
+        read, never_read = (ONES, GARBAGE), (GARBAGE,)
+        marks = [read if unit <= self.steps else never_read for unit in range(self.units)]
+        return {**super().marks(), "M": marks}
+
+    def load(self, flash: Flash) -> int | None:
+        if flash.read("F", 0) == ONES or flash.read("M", self.steps) != ONES:
+            return None
+        k = self.steps_marked(flash)
+        return self.steps if k is None else k
+
+    def boot_after_load(self, flash: Flash, k: int | None) -> str:
+        reply = super().boot_after_load(flash, k)
+        if k is not None:
+            flash.program("M", self.steps, ZEROS)
+        return reply
 
 
 class TwoRecordsWithPrevious(RotatingRecords):

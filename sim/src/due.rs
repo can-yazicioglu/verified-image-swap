@@ -61,6 +61,23 @@ impl Order {
         self.exchanged().in_slot_a()
     }
 
+    /// The scratch sector after the application has written a new image to slot B. The new image takes
+    /// over the name of the old one, so what is left of the old one here is garbage from then on.
+    pub fn after_new_image(self, scratch: &[Unit]) -> Vec<Unit> {
+        let is_old = |unit: &Unit| match unit.content.in_image() {
+            Some((image, ..)) => image == self.in_slot_b(),
+            None => false,
+        };
+        let renamed = |unit: &Unit| match is_old(unit) {
+            true => Unit {
+                content: Content::GARBAGE,
+                ..*unit
+            },
+            false => *unit,
+        };
+        scratch.iter().map(renamed).collect()
+    }
+
     /// The order of the images, if both are complete. `units` gives the units of a sector.
     pub fn of<'u>(places: &Places, units: impl Fn(usize) -> &'u [Unit]) -> Option<Order> {
         [Order::XY, Order::YX].into_iter().find(|order| {
