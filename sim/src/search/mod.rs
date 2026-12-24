@@ -203,10 +203,7 @@ impl<'a> Search<'a> {
                 }
                 // The first failure of each kind is the one with the fewest cuts.
                 let all_found = self.failed_at.len() == Failure::ALL.len();
-                // A library that fails without a cut, or goes on after the first one, is wrong in
-                // itself.
-                let hopeless = distance.cuts == 0 && !self.findings.holds();
-                if all_found || hopeless {
+                if all_found || self.is_hopeless(distance) {
                     self.count();
                     self.findings.is_complete = all_found;
                     return self.findings.clone();
@@ -220,6 +217,11 @@ impl<'a> Search<'a> {
 
     pub fn work(&self) -> Work {
         self.work
+    }
+
+    /// A library that fails without a cut, or goes on after the first one, is wrong in itself.
+    fn is_hopeless(&self, distance: Distance) -> bool {
+        distance.cuts == 0 && !self.findings.holds()
     }
 
     /// Runs a boot from the present state, and a request after it.
@@ -240,7 +242,13 @@ impl<'a> Search<'a> {
             } else {
                 self.reach(boot.after, due, 0);
             }
-            self.nodes[self.now as usize].ways = ways;
+            let node = &mut self.nodes[self.now as usize];
+            node.ways = ways;
+            // Every step that is not allowed can end in several ways, and there can be many of them.
+            let distance = node.distance;
+            if self.is_hopeless(distance) {
+                break;
+            }
         }
         Ok(())
     }
