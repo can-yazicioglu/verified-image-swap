@@ -11,7 +11,7 @@ a request, and the next boot carries it out. Each sector takes three copies:
     1. A to T        2. B to A        3. T to B
 
 A copy begins with an erase. After a power cut the device has to go on with the
-right one, or it copies the wrong image. So it keeps marks in flash:
+right copy, or it takes the wrong image. So it keeps marks in flash:
 
     F           the flag. The marks count only while it is set.
     M           one mark for each copy that is done.
@@ -22,7 +22,8 @@ right one, or it copies the wrong image. So it keeps marks in flash:
 A unit is the smallest piece of flash that can be programmed. This flash allows
 one program step on it after each erase. There is no second attempt, not even if
 the power was cut during the first one. What a second attempt does is left open.
-This run shows one way in which it goes wrong.
+This run shows one way in which it goes wrong. (No manual that was read
+describes a chip that does all of this.)
 
 Each sign in the brackets below stands for one unit:
 

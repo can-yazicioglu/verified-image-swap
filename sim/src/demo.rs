@@ -104,7 +104,7 @@ impl Story<'_> {
         );
         self.paragraph(
             "A copy begins with an erase. After a power cut the device has to go on with the right \
-             one, or it copies the wrong image. So it keeps marks in flash:",
+             copy, or it takes the wrong image. So it keeps marks in flash:",
         );
         self.blank();
         let around = format!(
@@ -151,7 +151,8 @@ impl Story<'_> {
                 "A unit is the smallest piece of flash that can be programmed. This flash allows \
                  one program step on it after each erase. There is no second attempt, not even if \
                  the power was cut during the first one. What a second attempt does is left open. \
-                 This run shows one way in which it goes wrong."
+                 This run shows one way in which it goes wrong. (No manual that was read describes \
+                 a chip that does all of this.)"
             }
             Contract::C3 => {
                 "A unit is the smallest piece of flash that can be programmed. This flash allows \
@@ -221,8 +222,8 @@ impl Story<'_> {
         self.deed(
             Style::Plain,
             &format!(
-                "The application writes a new image, {new}. What T still holds of {old} shows as \
-                 garbage from now on."
+                "The application writes a new image, {new}. Nobody needs {old} any more, so what T still \
+                 holds of it is drawn as garbage from now on."
             ),
         );
         let name = "  slot B";
@@ -424,11 +425,14 @@ impl Story<'_> {
         self.picture(&last.after);
         self.blank();
         if let End::Returned(reply) = last.end {
-            let order = last.due.right_orders(reply)[0];
-            let [a, b] = [order.in_slot_a(), order.in_slot_b()].map(|image| self.letter(image));
+            let orders = last.due.right_orders(reply);
+            let [a, b] =
+                [orders[0].in_slot_a(), orders[0].in_slot_b()].map(|image| self.letter(image));
+            // After a request that was cut both orders are right.
+            let or = ["", ", or the other way round"][orders.len() - 1];
             self.line(
                 Style::Plain,
-                &format!("    Slot A should hold image {a} now, and slot B image {b}."),
+                &format!("    Slot A should hold image {a} now, and slot B image {b}{or}."),
             );
             let mut missing = [Image::X, Image::Y].into_iter();
             let missing = missing.find(|&image| !self.is_complete(image, &last.after));
