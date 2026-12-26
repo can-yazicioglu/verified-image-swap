@@ -47,7 +47,8 @@ impl<const W: usize> Marks<W> for FlagAndMarks {
         contract is ZeroRetry
     }
 
-    /// While the flag is set, the marks have no gap.
+    /// While the flag is set, the marks have no gap, and each one that reads as erased can still be set.
+    /// After a cut only C1 promises the second part.
     open spec fn legible(&self, m: Memory<W>) -> bool {
         let flag = m[self.flag as int][0];
         let marks = m[self.marks as int];

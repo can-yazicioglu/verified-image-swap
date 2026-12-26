@@ -2,7 +2,9 @@
 //!
 //! The functions here are programs that nobody runs. Each one plays a story with a device whose
 //! power fails whenever it likes, and its `ensures` clause is the theorem. The prover checks the
-//! story for every device that keeps the promises of `flash.rs`.
+//! story for every device that keeps the promises of `flash.rs`. Whether it is the right story has to
+//! be read: in `one_update` and `any_life`, and in `exchange`, `live`, `format_until_done` and
+//! `boot_until_done`, which they call.
 use crate::flash::*;
 use crate::lemmas::*;
 use crate::marks::*;
@@ -240,7 +242,7 @@ pub fn any_life<const W: usize, D: Device<W>>(
         days@.len() > 0,
         0 <= days@[0].number <= old(device).run().cuts_left - days@[0].cuts_left,
         in_place(old(device)@, days@[0].flash, slots.a, slots.b, slots.len),
-        forall|i: int| 0 < i < days@.len() ==> leads_to(days@[i - 1], #[trigger] days@[i], slots),
+        forall|i: int| 1 <= i < days@.len() ==> leads_to(days@[i - 1], #[trigger] days@[i], slots),
         forall|i: int|
             0 <= i < days@.len() ==> {
                 let Day { number, request, .. } = #[trigger] days@[i];
@@ -363,7 +365,7 @@ fn live<const W: usize, M: Marks<W>, D: Device<W>>(
             &&& days@.last().cuts_left == final(device).run().cuts_left
         }),
         forall|i: int|
-            0 < i < days@.len() ==> leads_to(days@[i - 1], #[trigger] days@[i], swap.slots),
+            1 <= i < days@.len() ==> leads_to(days@[i - 1], #[trigger] days@[i], swap.slots),
         forall|i: int| 0 <= i < days@.len() ==> as_wished(#[trigger] days@[i], wishes@),
         swap.elsewhere(final(device)@) == swap.elsewhere(old(device)@),
 {

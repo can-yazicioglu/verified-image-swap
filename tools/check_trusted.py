@@ -17,7 +17,8 @@ of `src/` and refuses
   method that belongs to a type before one that a trait gives to it. So one that the compiler does not
   know could hide one that it knows,
 - traits that are not in the fourth list, since a method of `vstd` could hide one of theirs,
-- links, since it would not follow them.
+- characters outside of ASCII, since Rust takes some of them for blanks,
+- links, since it would not follow them, and files that do not end in `.rs`.
 
 It also looks at the build. The compiler has to start from the same file as Verus and to be the Rust that
 Verus calls, and `Cargo.toml` and `rust-toolchain.toml` may have only those settings that the script
@@ -45,13 +46,37 @@ TRUSTED = {
         "pub open spec fn leads_to",
         "the head of pub fn any_life",
     ],
+    "unsteady.rs": [
+        "pub ghost enum Reads",
+        "pub ghost struct Step",
+        "pub ghost struct Units",
+        "impl Units",
+        "pub ghost struct Code",
+        "pub ghost struct PowerOn",
+        "pub ghost struct Cut",
+        "impl Code",
+        "pub open spec fn nobody_asks",
+        "pub open spec fn at_most_in_a_row",
+        "pub open spec fn all_cut",
+        "the head of pub proof fn no_code_survives_unsteady_reads",
+        "the head of pub proof fn one_unit_is_enough_otherwise",
+        "the head of pub proof fn more_copies_stand_more_cuts",
+    ],
 }
 
 # What a normal build leaves out. No code that is compiled may depend on it, so there are only modules
 # and types for the prover here, and not a single statement.
 ONLY_FOR_THE_PROVER = {
     "flash.rs": ["pub trait Device"],
-    "lib.rs": ["mod lemmas", "mod model", "mod theorems", "mod witness"],
+    "lib.rs": [
+        "mod calm",
+        "mod lemmas",
+        "mod model",
+        "mod theorems",
+        "mod unsteady",
+        "mod votes",
+        "mod witness",
+    ],
     "swap.rs": ["pub struct Meaning", "impl Meaning"],
 }
 
@@ -69,7 +94,19 @@ OF_THE_PROVER = {
         "struct Run",
         "impl Run",
     ],
+    "calm.rs": [],
     "theorems.rs": ["enum Layout", "impl Layout", "enum Request", "struct Day"],
+    "unsteady.rs": [
+        "enum Reads",
+        "struct Step",
+        "struct Units",
+        "impl Units",
+        "struct Code",
+        "struct PowerOn",
+        "struct Cut",
+        "impl Code",
+    ],
+    "votes.rs": [],
     "witness.rs": [
         "enum Damage",
         "struct Ram",
@@ -91,11 +128,11 @@ HARMLESS = re.compile(
 # A word with a `!` behind it is a macro, also if there is a blank or a new line between the two. In
 # front of some words of the language the `!` means "not".
 NOT = "if|while|match|return|in|else|ensures|requires|invariant|implies|by"
-MACROS = re.compile(rf"\b(?!(?:verus|seq|set)!|(?:{NOT})\b)\w+\s*!(?!=)|\bcfg\w*")
+MACROS = re.compile(rf"\b(?!(?:verus|seq|set|iset)!|(?:{NOT})\b)\w+\s*!(?!=)|\bcfg\w*")
 RENAMED = re.compile(r"\buse\b[^;]*\bas\b[^;]*;")
 ATTRIBUTE = re.compile(r"#!?\[([^\[\]]*(?:\[[^\]]*\][^\[\]]*)*)\]")
 # What may stand outside of `verus!`: attributes, modules and imports.
-OUTSIDE = re.compile(r"#!?\[.*\]|(pub )?mod \w+;|(pub )?use [\w:{}, *]+;|extern crate \w+;")
+OUTSIDE = re.compile(r"#!?\[[^\[\]]*\]|(pub )?mod \w+;|(pub )?use [\w:{}, *]+;|extern crate \w+;")
 
 # What makes a type or gives it methods, also within a function, and the head of an `impl`.
 TYPE = re.compile(r"\b(?:struct|enum|union|type|mod)\s+\w+|\bimpl\b[^{]*")
@@ -223,8 +260,12 @@ def problems_in_the_build() -> list[str]:
     files = [name for name in ("build.rs", ".cargo", "rust-toolchain") if (ROOT / name).exists()]
     for name in [*sorted(settings), *files]:
         found.append(f"{name}: this can change what the compiler sees")
-    links = [path for path in [SOURCE, *sorted(SOURCE.rglob("*"))] if path.is_symlink()]
-    return found + [f"{path.relative_to(ROOT)}: a link, behind which nobody looks" for path in links]
+    for path in [SOURCE, *sorted(SOURCE.rglob("*"))]:
+        if path.is_symlink():
+            found.append(f"{path.relative_to(ROOT)}: a link, behind which nobody looks")
+        elif path.is_file() and path.suffix != ".rs":
+            found.append(f"{path.relative_to(ROOT)}: a file that this script does not read")
+    return found
 
 
 def main() -> None:
@@ -235,6 +276,8 @@ def main() -> None:
     names = {item.split()[-1] for items in OF_THE_PROVER.values() for item in items} - {"Error"}
     for path in sorted(SOURCE.rglob("*.rs")):
         name = path.relative_to(SOURCE).as_posix()
+        if not path.read_text().isascii():
+            problems.append(f"src/{name}: a character outside of ASCII")
         text = without_comments(path.read_text())
         if name == "prelude.rs":
             if text.split() != PRELUDE.split():
@@ -258,8 +301,9 @@ def main() -> None:
     problems += compare("what makes a type or gives it methods", of_the_prover, OF_THE_PROVER)
     if problems:
         sys.exit("\n".join(problems))
+    print("Verus cannot tell whether these parts say the right thing. A reader has to judge them:")
     for name, items in trusted.items():
-        print(f"trusted in src/{name}: {', '.join(items)}")
+        print(f"  src/{name}: {', '.join(items)}")
     print("Nothing else is marked as trusted. No proof is cut short, and no code was found that the")
     print("compiler and Verus would see differently.")
     print("docs/proof.md lists what else has to be trusted.")

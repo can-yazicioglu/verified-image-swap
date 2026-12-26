@@ -289,7 +289,8 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
                 let before = self.meaning(old(flash)@);
                 let after = self.meaning(final(flash)@);
                 match r {
-                    Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@,
+                    Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@
+                        && final(flash).run().erases == old(flash).run().erases,
                     Ok(Boot::Swapped) => before.due && after == before.swapped(),
                     Err(_) => after == before || (before.due && after == before.swapped()),
                 }

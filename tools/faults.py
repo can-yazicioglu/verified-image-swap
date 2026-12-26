@@ -69,7 +69,10 @@ def proof(verus: str) -> tuple[str, str]:
         sys.exit(f"The copy was not verified as a whole:\n{run.stderr}")
     if result["success"]:
         return "accepted", ""
-    if "Resource limit" in run.stderr:
+    # Verus also reports an error if the solver runs out of resources. This alone refuses nothing.
+    errors = [line for line in run.stderr.splitlines() if line.startswith("error: ")]
+    reasons = [e for e in errors if "aborting due to" not in e and "resource limit" not in e.lower()]
+    if not reasons:
         return "undecided", "the solver gave up"
     failed = [f["function"] for m in modules for f in m["function-breakdown"] if not f["success"]]
     if not failed:
@@ -149,13 +152,16 @@ def in_the_code(faults: list[dict], verus: str) -> list[dict]:
 
 def in_the_checks(faults: list[dict]) -> list[dict]:
     """Each check has to pass without the fault, and to fail with it for the right reason."""
-    rows = []
+    rows, passes = [], {}
     for fault in faults:
         fresh_copy()
-        failed_before, _ = run_check(fault["run"])
+        command = fault["run"]
+        if command not in passes:
+            failed, _ = run_check(command)
+            passes[command] = not failed
         plant(fault)
-        failed, output = run_check(fault["run"])
-        good = failed and not failed_before and fault["says"] in output
+        failed, output = run_check(command)
+        good = failed and passes[command] and fault["says"] in output
         rows.append(row_of_check(fault, good))
         tell(rows[-1], f"{fault['run']}", f"{'says' if good else 'does not say'} {fault['says']}")
     return rows

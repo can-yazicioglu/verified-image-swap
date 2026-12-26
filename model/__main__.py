@@ -38,7 +38,7 @@ def search_cases(quick: bool, json_file: Path | None, folder: Path | None) -> bo
                 if n == 1 or not quick:
                     cases.append(examine(LAYOUTS[layout](n, units), CONTRACTS[contract]))
                     print(table_row(cases[-1]), flush=True)
-    print("\nThe last three columns give the smallest number of cuts until the library starts a step")
+    print("\nThe last three columns give the smallest number of cuts until a step is started")
     print("that is not allowed, until the images are in the wrong order, and until one is lost.")
     if json_file:
         lines = ",\n".join("  " + json.dumps(case._asdict()) for case in cases)

@@ -142,7 +142,7 @@ pub open spec fn goes_on<const W: usize, M: Marks<W>>(
     };
     &&& days.len() > 0
     &&& forall|i: int|
-        0 < i < days.len() ==> leads_to(days[i - 1], #[trigger] days[i], swap.slots) && as_wished(
+        1 <= i < days.len() ==> leads_to(days[i - 1], #[trigger] days[i], swap.slots) && as_wished(
             days[i],
             wishes,
         )

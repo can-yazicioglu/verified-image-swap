@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RESULT = ROOT / "results" / "proofs.json"
 NAMES = {"FlagAndMarks": "L1", "RotatingRecords": "L2", "TwoLogs": "L3"}
 CONTRACTS = {"contract is ZeroRetry": {"C1"}, "true": {"C1", "C2"}}
+ANY_CODE = "unsteady::no_code_survives_unsteady_reads"
 
 # --no-cheating refuses assume, admit and bodies that are not checked everywhere but in code that is
 # marked as trusted. Notes on triggers that Verus has chosen by itself, and on functions that take a
@@ -53,7 +54,8 @@ def in_words() -> str:
 
 def main() -> None:
     command = [verus(), *OPTIONS, "--output-json", "--time-expanded", "src/lib.rs"]
-    print(" ".join([Path(command[0]).name, *OPTIONS, "src/lib.rs"]), flush=True)
+    print(" ".join([Path(command[0]).name, *OPTIONS, "src/lib.rs"]))
+    print("This takes about half a minute.", flush=True)
     run = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
     if run.returncode:
         sys.exit("Verus does not accept the proofs.")
@@ -77,6 +79,9 @@ def main() -> None:
         other += sorted(set(found["functions"]) ^ set(known["functions"]))
         sys.exit("\n".join(["This is not what results/proofs.json says, see `make results`.", *other]))
     print(f"Proved for images of any size and any finite number of cuts: {in_words()}.")
+    assert ANY_CODE in found["functions"], f"Verus has not looked at {ANY_CODE}"
+    print("Proved for any code that goes by nothing but the flash: with unsteady reads none survives")
+    print("every number of cuts.")
 
 
 if __name__ == "__main__":

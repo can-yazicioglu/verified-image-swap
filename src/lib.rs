@@ -11,6 +11,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(verus_only)]
+mod calm;
 mod copy;
 mod flash;
 #[cfg(verus_only)]
@@ -23,6 +25,10 @@ mod slots;
 mod swap;
 #[cfg(verus_only)]
 mod theorems;
+#[cfg(verus_only)]
+mod unsteady;
+#[cfg(verus_only)]
+mod votes;
 #[cfg(verus_only)]
 mod witness;
 

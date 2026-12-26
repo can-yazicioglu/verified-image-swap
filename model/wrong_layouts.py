@@ -80,6 +80,16 @@ class MarkForTheWholeSwap(FlagAndMarks):
         return reply
 
 
+class LogsWrittenAtEachBoot(TwoLogs):
+    """L3 with a boot that opens the other log also when nothing is due, and says so there."""
+
+    def boot_after_load(self, flash: Flash, k: int | None) -> str:
+        if k is None:
+            self.open(flash, self.current_log(flash), self.steps)
+            return NOTHING_TO_DO
+        return super().boot_after_load(flash, k)
+
+
 class TwoRecordsWithPrevious(RotatingRecords):
     """L2 with two sectors. R[0] is the newest if it follows R[1], otherwise R[1]."""
 

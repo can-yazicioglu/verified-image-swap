@@ -4,11 +4,14 @@ A check that never fails says little. So `make faults` plants the faults of
 [`faults/faults.toml`](../faults/faults.toml) one at a time in a copy of the repository, and looks at
 what the checks say.
 
+There are 117 of them in the code, the statements, the definitions and one proof, and
+44 more in the checks themselves.
+
 The faults are slips that are easy to make: a missing or a wrong step, a wrong order, a wrong number, a
 promise that says too little. They show that the checks can fail, not that nothing else could get
 through. To test statements with planted faults and with proofs of what they say is the method of
-IronSpec (row 39 of [sources.md](sources.md)). What each check should say stands in the same file, and
-`make faults` compares.
+IronSpec (row 39 of [sources.md](sources.md#earlier-proofs)). What each check should say stands in the
+same file, and `make faults` compares.
 
 ## In the compiled code
 
@@ -16,7 +19,8 @@ IronSpec (row 39 of [sources.md](sources.md)). What each check should say stands
   way than without the fault, for images of one sector.
 - **Verus refuses**: the functions whose proof does not go through any more.
 
-The proofs miss one of these 39 faults, and the power cuts 10. The table says why.
+The proofs miss one of these 39 faults, and the power cuts 10. The table says
+why.
 
 | Fault | The power cuts find | Verus refuses |
 |---|---|---|
@@ -79,10 +83,10 @@ Tests in [`sim/tests/`](../sim/tests) find what the power cuts miss:
 - `images_with_many_sectors_are_exchanged_as_well`:
   - A number is written with two bytes only
 
-## In the statements and the definitions
+## In the statements, the definitions and a proof
 
 With these faults the compiled code is the same as before. Only the proofs can notice them, and they
-notice all 55.
+notice all 78.
 
 | Fault | Verus refuses |
 |---|---|
@@ -90,6 +94,7 @@ notice all 55.
 | L1 itself says that it holds under C2 | `FlagAndMarks::advance` |
 | The price of L3 allows 200 erases for each cut | `witness::one_update_of_any_device` |
 | The price of L3 is one erase too low | `theorems::one_update` |
+| The application writes a new image only if a cut hits all of its sectors | `witness::a_new_image_can_be_anything` |
 | One of the two images may get lost | `lemmas::one_more_day`, `theorems::exchange`, `witness::images_show`, `witness::one_day`, `witness::sector_by_sector` |
 | One update exchanges the images even if the request was cut | `theorems::one_update` |
 | One update says nothing about the images if the request was cut | `witness::an_update`, `witness::one_update_of_any_device` |
@@ -123,6 +128,7 @@ notice all 55.
 | L3 keeps to its price only if one log has much more room than it needs | `witness::one_update_of_any_device` |
 | The price of an update is left out | `witness::one_update_of_any_device` |
 | A boot that finds nothing to do may leave its traces | `witness::one_boot_of_any_swap` |
+| A boot that finds nothing to do may erase | `witness::one_boot_of_any_swap` |
 | A cut may throw a boot back | `witness::one_boot_of_any_swap` |
 | A request may leave its traces although a swap is due | `witness::one_request_of_any_swap` |
 | Nothing is said about slot A when a new image comes | `witness::a_new_image_changes_slot_b_only` |
@@ -140,6 +146,27 @@ notice all 55.
 | A unit that was cut counts as fresh | `Ram::program`, `witness::cut_program_step_leaves_anything` |
 | A program step that is cut can damage its whole sector | `FlagAndMarks::advance`, `TwoLogs::advance` |
 | An erase that is cut leaves the same content in every unit | `Ram::erase`, `witness::cut_erase_leaves_anything` |
+| With unsteady reads a cut leaves one content that stays | `calm::one_calm_more`, `calm::what_a_cut_leaves` |
+| With steady reads a cut leaves what was there before | `calm::one_power_on`, `calm::what_a_cut_leaves` |
+| With old or new a cut leaves the old one | `calm::old_or_new_is_not_steady`, `calm::what_a_cut_leaves` |
+| A cut can hit units on which the step does not work | `calm::old_or_new_is_not_steady`, `calm::one_calm_more`, `calm::one_power_on`, `calm::what_a_cut_leaves`, `votes::one_power_on` |
+| A unit can still show what it could show before a complete step on it | `calm::a_unit_after`, `calm::one_power_on`, `calm::what_a_cut_leaves`, `votes::written_so_far` |
+| A new flash can show anything if its reads are unsteady | `calm::what_a_cut_leaves` |
+| Every unit can show anything, also one that no cut has hit | `calm::a_day_stays_inside`, `calm::one_calm_more`, `calm::one_power_on`, `calm::the_order_stays`, `calm::what_a_cut_leaves`, `votes::the_vote_is_right` |
+| A boot does not count if a cut hits the first step after it | `calm::a_life_that_goes_right` |
+| Code does always as asked if it does so in lives of one power-on | `calm::a_life_that_goes_right` |
+| A boot that gives up has done as asked | `calm::a_life_that_goes_right`, `calm::calm_after` |
+| A request that was cut counts as one that got through | `calm::a_life_that_goes_wrong`, `calm::small_code_does_as_asked`, `votes::one_life` |
+| A boot that was cut counts as one that has returned | `calm::one_power_on`, `votes::one_life` |
+| A swap counts as unasked although somebody has asked | `calm::small_code_does_as_asked`, `votes::one_life` |
+| Code that forgets a request has done as asked | `calm::a_life_that_goes_right`, `calm::calm_after` |
+| Code that exchanges the images although nobody has asked has done as asked | `calm::a_life_that_goes_right`, `calm::calm_after` |
+| The theorem about any code lets the application ask as often as it likes | `calm::a_life_that_goes_wrong` |
+| More copies stand one cut in a row more than they are said to | `votes::enough_copies`, `votes::since_then` |
+| More copies have to stand cuts only in the last power-ons | `votes::enough_copies`, `votes::since_then` |
+| More copies have to do as asked only in lives of one power-on | `votes::enough_copies` |
+| The theorem about more copies speaks of single cuts only | `votes::enough_copies` |
+| The theorem about more copies counts one copy too few | `unsteady::more_copies_stand_more_cuts`, `votes::enough_copies` |
 | A proof is cut short with an assumption | the assumption itself |
 
 ## In the checks themselves
@@ -166,6 +193,8 @@ Each of these commands passes without the fault.
 | A type within a function makes a method of the prover look harmless | `python3 tools/check_trusted.py` |
 | The prover gets a type that hides one of the language | `python3 tools/check_trusted.py` |
 | Code that nobody proves stands between two parts that are proved | `python3 tools/check_trusted.py` |
+| A character that Rust takes for a blank hides a macro | `python3 tools/check_trusted.py` |
+| Code that nobody proves stands between two attributes in one line | `python3 tools/check_trusted.py` |
 | The tests of the definitions drop out | `python3 tools/proofs.py` |
 | The theorems cover L2 under C1 only | `python3 tools/report.py` |
 | The simulated flash allows a second attempt under C2 | `cargo run --quiet --locked --release --package power-cuts -- explore --quick` |
@@ -179,6 +208,7 @@ Each of these commands passes without the fault.
 | The same counterexample in the model | `python3 -m model replay counterexamples/L1_C2_image-lost.txt` |
 | The model forgets that an erase can be cut | `python3 -m unittest --quiet model.test_model` |
 | The model allows zeros again after an erase that was cut | `python3 -m unittest --quiet model.test_model` |
+| The model replays a run in which nothing goes wrong | `python3 -m unittest --quiet model.test_model` |
 | The model lets no new image come in | `python3 -m unittest --quiet model.test_model` |
 | The two searches count one state differently | `python3 tools/report.py` |
 | A fault drops out of the list | `python3 tools/report.py` |

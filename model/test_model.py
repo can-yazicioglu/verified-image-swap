@@ -368,6 +368,12 @@ class SearchTest(unittest.TestCase):
             self.assertEqual(examine(swap, C1).verdict, "holds")
             self.assertEqual(examine(swap, C2)[4:], ("broken", None, 1, 1, 2))
 
+    def test_a_boot_that_writes_helps_against_one_cut_only(self) -> None:
+        for swap, fewest in ((TwoLogs(1, 4), 1), (wrong.LogsWrittenAtEachBoot(1, 4), 2)):
+            for kind in (FORBIDDEN, ORDER, LOST):
+                self.assertIsNone(fewest_cuts(swap, C2, kind))
+            self.assertEqual(fewest_cuts(swap, C3, LOST), fewest)
+
 
 def random_run(cell: Cell, choice: random.Random) -> Run:
     """Any way through the graph to a failure, with a cut at about every tenth step."""
@@ -498,6 +504,17 @@ class RunTest(unittest.TestCase):
                 self.assertIn(old, EXAMPLE)
                 with self.assertRaises(Mismatch):
                     replay(EXAMPLE.replace(old, new).splitlines(), [])
+
+    def test_a_run_without_a_failure_is_refused(self) -> None:
+        head = EXAMPLE[: EXAMPLE.index("power on")]
+        for failure, rest in [
+            ("", "power on\n  boot returns NOTHING_TO_DO\n"),
+            ("cut", "power on\n  boot is cut before step 1, erase T\n"),
+            ("", ""),
+        ]:
+            text = head.replace("failure forbidden-step", f"failure {failure}") + rest
+            with self.subTest(failure=failure), self.assertRaises(Mismatch):
+                replay(text.splitlines(), [])
 
     def test_reads_and_lost_sectors_must_be_right(self) -> None:
         run = shortest_run(RotatingRecords(1, 1), C3, LOST)

@@ -401,7 +401,7 @@ pub fn a_life(
     ensures
         r.1@.len() + cuts@.len() >= 3,
         shows(r.1@[0].flash, [0, 1, 2, 3, 4, 5]),
-        forall|i: int| 0 < i < r.1@.len() ==> follows(r.1@[i - 1], #[trigger] r.1@[i]),
+        forall|i: int| 1 <= i < r.1@.len() ==> follows(r.1@[i - 1], #[trigger] r.1@[i]),
         forall|i: int|
             0 <= i < r.1@.len() && (#[trigger] r.1@[i]).number < 2 ==> r.1@[i].request is NotMade
                 == !wishes[r.1@[i].number],
@@ -420,7 +420,7 @@ pub fn a_life(
     let days = any_life(&mut ram, SLOTS, layout, &wishes);
     proof {
         images_show(before, days@[0].flash, 0);
-        assert forall|i: int| 0 < i < days@.len() implies follows(
+        assert forall|i: int| 1 <= i < days@.len() implies follows(
             days@[i - 1],
             #[trigger] days@[i],
         ) by {
@@ -594,7 +594,7 @@ fn any_life_of_any_device<const W: usize, D: Device<W>>(
         0 <= days@[0].number <= old(device).run().cuts_left - days@[0].cuts_left,
         each_sector_stayed(old(device)@, days@[0].flash, slots),
         forall|i: int|
-            0 < i < days@.len() ==> leads_each_sector_to(days@[i - 1], #[trigger] days@[i], slots),
+            1 <= i < days@.len() ==> leads_each_sector_to(days@[i - 1], #[trigger] days@[i], slots),
         forall|i: int|
             0 <= i < days@.len() ==> {
                 let Day { number, request, .. } = #[trigger] days@[i];
@@ -612,7 +612,7 @@ fn any_life_of_any_device<const W: usize, D: Device<W>>(
     let days = any_life(device, slots, layout, wishes);
     proof {
         sector_by_sector(old(device)@, days@[0].flash, slots);
-        assert forall|i: int| 0 < i < days@.len() implies leads_each_sector_to(
+        assert forall|i: int| 1 <= i < days@.len() implies leads_each_sector_to(
             days@[i - 1],
             #[trigger] days@[i],
             slots,
@@ -624,8 +624,8 @@ fn any_life_of_any_device<const W: usize, D: Device<W>>(
 }
 
 /// What a boot promises on its own, whatever the layout. Slot by slot the images are where they belong,
-/// before or after the swap. A boot that finds nothing to do leaves every sector as it was, and no cut
-/// throws the progress back.
+/// before or after the swap. A boot that finds nothing to do leaves every sector as it was and erases
+/// nothing, and no cut throws the progress back.
 fn one_boot_of_any_swap<const W: usize, M: Marks<W>, F: Flash<W>>(
     swap: &Swap<W, M>,
     flash: &mut F,
@@ -644,7 +644,8 @@ fn one_boot_of_any_swap<const W: usize, M: Marks<W>, F: Flash<W>>(
             &&& after.elsewhere == before.elsewhere
             &&& before.due && moved || stayed
             &&& match r {
-                Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@,
+                Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@
+                    && final(flash).run().erases == old(flash).run().erases,
                 Ok(Boot::Swapped) => before.due && moved,
                 Err(_) => true,
             }
@@ -889,6 +890,31 @@ proof fn cut_program_step_leaves_anything<const W: usize>(
             Contract::ZeroRetry.allows(after[s][u], data) <==> is_ones(left) && is_zeros(data),
 {
     before.update(s, before[s].update(u, Unit { data: left, past: Past::CutInProgram }))
+}
+
+/// The application can write any image, also one in which every program step got through.
+proof fn a_new_image_can_be_anything<const W: usize>(
+    before: Memory<W>,
+    new: Seq<Sector<W>>,
+    a: u32,
+) -> (after: Memory<W>)
+    requires
+        a + new.len() <= before.len(),
+        new.len() <= u32::MAX,
+        forall|i: int| 0 <= i < new.len() ==> (#[trigger] new[i]).len() == before[a + i].len(),
+    ensures
+        only_image_changed(before, after, a, new.len() as u32),
+        forall|i: int| 0 <= i < new.len() ==> #[trigger] after[a + i] == new[i],
+{
+    Seq::new(
+        before.len(),
+        |s: int|
+            if a <= s < a + new.len() {
+                new[s - a]
+            } else {
+                before[s]
+            },
+    )
 }
 
 /// Images that have changed places are not where they were, unless they are the same.

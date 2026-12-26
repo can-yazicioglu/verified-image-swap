@@ -25,20 +25,22 @@
       "image_lost": 1
     }
   },
-  "verified": 137,
+  "verified": 182,
   "errors": 0,
   "faults": {
-    "planted": 94,
-    "refused_by_the_proof": 93,
+    "planted": 117,
+    "refused_by_the_proof": 116,
     "in_the_compiled_code": 39,
     "found_by_power_cuts": 29,
     "found_by_other_tests": 10,
-    "in_the_checks": 41
+    "in_the_checks": 44
   },
   "lines": {
     "compiled": 406,
     "trusted": 479,
-    "statements_and_proofs": 2207
+    "statements_and_proofs": 2232,
+    "any_code_trusted": 166,
+    "any_code_proofs": 1192
   },
   "size": {
     "riscv32imc-unknown-none-elf": {

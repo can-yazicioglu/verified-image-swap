@@ -22,7 +22,7 @@ counts as a power cut as well. In the code this is `erased`, `cut_in_erase`, `pr
 `cut_in_program` in [`src/model.rs`](../src/model.rs), and the trait `Flash` in
 [`src/flash.rs`](../src/flash.rs).
 
-Many systems count on a checksum to find what a cut has left, for example VeriBetrKV [57] and the smart
+Many systems count on a checksum to find what a cut has left, for example VeriBetrKV [59] and the smart
 cards in [23]. Nothing here does.
 
 ## The three contracts
@@ -34,9 +34,8 @@ cards in [23]. Nothing here does.
 | **C3**, unsteady reads | Not before the next erase | No, every read can show anything |
 
 C1 promises the most and C3 the least. Under C3 a new attempt needs an erase, and a cut in that attempt
-leaves the unit unsteady again, whatever it held before. None of the three layouts holds there, and by
-[an argument in words](layouts.md#without-steady-reads) no other code does that goes only by what it
-reads and whose boot changes nothing when nothing is due.
+leaves the unit unsteady again, whatever it held before. None of the three layouts holds there, and [no
+other code does](proof.md#why-no-code-survives-unsteady-reads) that goes only by what the flash shows.
 
 C1 and C2 are the two cases of `Contract` in `src/model.rs`. Nobody can see from the content whether a
 unit has had its attempt, so the model keeps for each unit what has happened to it since the last
@@ -56,17 +55,18 @@ not need any of that.
 Where a layout holds, the library never copies a unit that was cut while it worked. It erases every
 sector before it fills it, and as long as the marks are right, it reads only complete copies. So only
 the marks have to cope with half-finished units, and only they need steady reads. This is not proved. A
-test of the model goes through it for small images. Cuts while the application writes to slot B are a
-matter for the [application](#a-new-image).
+test of the model goes through it for small images. If a part does not keep the first promise, its
+marks can still lie in another memory that does, such as FRAM, with a driver that maps their sectors to
+it. Cuts while the application writes to slot B are a matter for the [application](#a-new-image).
 
 ## What manuals say
 
 The contracts are models, not data sheets. Six manuals were read for the rules that matter here, rows 1
-to 6 of [sources.md](sources.md). They are no survey: these parts were taken because their rules
-differ. A longer list, with the write rules of 19 models and the sections of the manuals, belongs to
-the tests of embassy-boot [42]. Flash that lets bits be cleared again at any time is missing here, for
-example that of the STM32F4 or serial NOR chips [42]. There L1 may set a mark again, and it still
-counts on steady reads.
+to 6 of [sources.md](sources.md#manuals-and-measurements). They are no survey: these parts were taken
+because their rules differ. A longer list, with the write rules of 19 models and the sections of the
+manuals, belongs to the tests of embassy-boot [42]. Flash that lets bits be cleared again at any time
+is missing here, for example that of the STM32F4 or serial NOR chips [42]. There L1 may set a mark
+again, and it still counts on steady reads.
 
 What they say about the two promises of the [README](../README.md), after an erase or a program step
 that did not finish:
@@ -74,11 +74,11 @@ that did not finish:
 | Part | 1. Steady reads | 2. No other damage |
 |---|---|---|
 | STM32L47x to L4Ax [1] | Not said | Not said: the content of the flash is not guaranteed after a reset |
-| STM32U5 [2] | Not said | Only what was being accessed is not guaranteed after a loss of power |
+| STM32U5 [2] | Not said | Only what was being accessed is not guaranteed after a power-down or a reset |
 | STM32H743 [3] | Not said | Not said: the content of the flash is not guaranteed after a reset |
 | Renesas RA6M4 [4] | Not said: data in the area is undefined and should not be read | Not said: the flash can be damaged if the supply leaves its range |
 | Nordic nRF52840 [5] | Not said: a page is undefined after an incomplete partial erase | Only this page is named |
-| Infineon XMC4500 [6] | No, a page can read differently under other conditions | No, the cut erase of a logical sector can make its whole physical sector unreadable |
+| Infineon XMC4500 [6] | No, a page can read differently under other conditions | Not for the erase of a logical sector: a cut one can make its whole physical sector unreadable |
 
 And about a second program step on a unit, with the contract that has this rule:
 
@@ -100,13 +100,14 @@ So none of the six manuals promises everything that C1 or C2 asks for. In detail
   potential instability of a unit that reads as erased as the reason why it writes zeros there after
   each reset [9]. All three layouts rely on steady reads. So whoever builds on them has to test the
   part at hand.
-- **Zeros over a unit that was cut.** Many parts take zeros a second time [42]. But the exception for
-  zeros speaks of an address that has been programmed, and none of the six manuals says that it also
-  holds after a cut. The one for the U5 asks for an erase after a system reset that has cut a write,
-  because the place may no longer be writable, and leaves open whether the chip reports that [2]. On
-  two lines of the STM32G0 zeros fail over a double word that was programmed with all ones [10]. C1
-  does not ask for this case, but it shows that a unit that reads as erased can refuse zeros. With the
-  two writes of the nRF52840, L1 is covered for one cut in each mark, but not for two [42].
+- **Zeros over a unit that was cut.** Many parts take zeros a second time [42]. But none of the six
+  manuals says that the exception for zeros also holds after a cut. The one for the U5 asks for an
+  erase after a system reset that has cut a write, because the place may no longer be writable, and
+  leaves open whether the chip reports that [2]. On two lines of the STM32G0 zeros fail over a double
+  word that was programmed with all ones [10]. C1 does not ask for this case, but it shows that a unit
+  that reads as erased can refuse zeros. With the two writes of the nRF52840 [5], L1 is covered for one
+  cut in each mark, but not for two. (Two cuts in a row are a known failure in the tests of
+  embassy-boot as well [42].)
 - **Zeros in practice.** An application note of ST counts on them all the same: on the L4, the U5 and
   ten other series its software writes them over units that fail their check after a power failure, and
   leaves a unit alone if that fails [8]. In the tests of this software some units that a cut had hit
@@ -131,36 +132,38 @@ They have been seen, and others had to deal with them:
   times did not find them reliably. So JFFS2 marks each block when its erase is complete [11].
 - A developer of UBIFS describes the same for NAND flash after a cut in a program step. The page can
   look empty and still corrupt what is written there next, and a checksum that is right once can be
-  wrong at the next read [48].
+  wrong at the next read. So since 2011 UBIFS cleans up every block that a cut may have hit, also one
+  that looks good [49].
 - Measurements on a microcontroller show cells that change from read to read, after erase and program
   operations that a command had stopped early [12, 13]. One of these papers uses them as a source of
   random numbers [13].
 - They have been used in an attack. A counter in RFID tags was kept in two slots of EEPROM. Writes that
   were cut at chosen moments left bits that read as 1 or as 0 by chance, and that was enough to set the
-  counter back [44].
-- The proof of Flashix assumes that there are none, and that a power cut does not corrupt data [21].
-  These are close to the two promises of the [README](../README.md). The test flash of littlefs
-  v3-alpha has a mode that makes unstable bits [47].
+  counter back [45].
+- The proof of SCFTL lets a page that was not synchronised hold anything after a crash, and each read
+  returns what is there [24]. The one of Flashix assumes that there are no unstable bits, and that a
+  power cut does not corrupt data [21]. These are close to the two promises of the
+  [README](../README.md). The test flash of littlefs v3-alpha has a mode that makes unstable bits [48].
 
 ## What other software does
 
 - wolfBoot sets its marks by programming the same place again, and it has several modes for flash that
   does not allow this. For the one with two copies its manual warns that the swap is not safe against a
   loss of power. For a journal in one sector it names very unlikely cases in which a loss of power
-  leaves the journal corrupted, and offers two sectors in turn against them [45].
+  leaves the journal corrupted, and offers two sectors in turn against them [46].
 - In the simulator of MCUboot a byte that was torn may be written once more with the same value [40],
   which is close to C1.
 - The specification of littlefs says that the bit which shows a new commit can look unchanged after an
   attempt to program it. So each commit can carry a checksum of the erased flash behind it, to make
-  sure that only erased bytes are programmed [46].
+  sure that only erased bytes are programmed [47].
 - `NorFlash`, an interface for flash drivers in Rust, says what a loss of power may do: what was being
-  written or erased is undefined, and the rest of the page is unchanged. No word is written twice [58].
+  written or erased is undefined, and the rest of the page is unchanged. No word is written twice [60].
   This is close to C2. A second trait, `MultiwriteNorFlash`, allows a second write to the same word,
   which can only turn ones into zeros. Nothing is said about steady reads. A driver for `NorFlash` can
   serve this library if the part keeps both promises of the [README](../README.md).
-- The key-value store of Wasefire names steady reads as a precondition [59].
+- The key-value store of Wasefire names steady reads as a precondition [61].
 - SQLite assumes the second promise of the [README](../README.md) for disks, under the name powersafe
-  overwrite [56].
+  overwrite [58].
 
 ## What an integrator has to do
 
@@ -205,11 +208,13 @@ swap.request(&mut flash)?;
 
 ### The driver
 
-`erase` and `program` return `Ok` only when the operation is complete, not when it has begun. `read`
-has to show the flash itself. Where a cache can still hold what was there before an erase or a program
-step, the driver clears it [1, 3, 4]. A separate flash chip can go on with a step when only the
-processor is reset. So the driver waits until the chip is ready before the first read, as the one in
-Zephyr does [49].
+`erase` and `program` return `Ok` only when the operation is complete, not when it has begun. A step
+that fails is not repeated in the driver, because C2 allows one attempt only. While a call of the
+library runs, nothing else writes to the flash. A boot makes all copies that are left in one call, so a
+watchdog that runs has to be fed in the driver. `read` has to show the flash itself. Where a cache can
+still hold what was there before an erase or a program step, the driver clears it [1, 3, 4]. A separate
+flash chip can go on with a step when only the processor is reset. So the driver waits until the chip
+is ready before the first read, as the one in Zephyr does [50].
 
 The library takes a unit that reads as all ones for erased. If an erase sets the bits of a part to
 zeros, the driver inverts everything that it reads and writes. The data flash of the RA6M4 can show
@@ -225,15 +230,20 @@ Many parts add check bits to each unit and report an error when a unit that was 
 must not pass this error on. A boot that needs the unit would end there, and so would every later one,
 which is not covered by "any finite number of cuts". The driver returns a fixed content instead, so
 that the unit reads the same every time. On some parts a failed check is no error of the read but an
-interrupt, for example on the STM32L4 [1], and then the handler has to see to this. It works only if
-the check fails every time. A unit that passes it now and then shows two contents, which neither C1 nor
-C2 covers. ST says that the check bits of its parts are not designed for a reliable detection of steps
-that were cut [8]. So they alone do not make the reads steady.
+interrupt, for example on the STM32L4 [1], or a bus error, as on the STM32H743 [3], and then the
+handler has to see to this. It works only if the check fails every time. A unit that passes it now and
+then shows two contents, which neither C1 nor C2 covers. ST says that the check bits of its parts are
+not designed for a reliable detection of steps that were cut [8]. So they alone do not make the reads
+steady.
 
 With L2 and L3 this content should be all ones. On some parts a unit that was erased fails the check as
-well [45], and an erased unit has to read as all ones, or the library takes every mark for one that is
+well [46], and an erased unit has to read as all ones, or the library takes every mark for one that is
 set. With L1 all ones are right only if the unit still takes zeros. Otherwise the driver returns
 something else, for example all zeros, but it asks the chip first whether the unit is just erased.
+
+The library copies images through the same `read`. If a unit of an image fails its check for another
+reason, such as wear, the copy holds the fixed content with check bits that are right, and the error
+cannot be seen any more. Only a check of the whole image, such as a signature, still finds it.
 
 ### The supply
 
@@ -245,7 +255,8 @@ this, and one of its remedies is to hold the chip in reset, for example with the
 ### Three programs
 
 The factory, the boot loader and the application have to name the same slots, the same layout with the
-same sectors for the marks in the same order, and units of the same size. Nothing in the flash says
+same sectors for the marks in the same order, and units of the same size. They also need versions of
+the library that keep the marks in the same way, as 1.0.0 and this one do. Nothing in the flash says
 what the others have named.
 
 ### The factory
@@ -259,8 +270,9 @@ with L2 each request then returns without an error, and nothing is ever swapped.
 
 ### An error
 
-After an error of `boot` or `request` the device restarts, as after a power cut. If it was the boot,
-slot A can hold parts of both images. So the boot loader must not start it, and the next boot goes on.
+After an error of `format`, `boot` or `request` the device restarts, as after a power cut. If it was
+the boot, slot A can hold parts of both images. So the boot loader must not start it, and the next boot
+goes on.
 
 ### A new image
 
@@ -305,9 +317,13 @@ has to
 - cut the supply itself, not only the reset line, during erases and during program steps, at moments
   spread over the whole operation,
 - read each unit that was cut many times, at the lowest and at the highest supply voltage and
-  temperature of the device, and again after days, because data can read well after a cut and fade
-  later [6, 14],
+  temperature of the device, and again after days and after ageing in an oven, because data can read
+  well after a cut and fade later [6, 14],
 - compare all other sectors with what they held, above all those in the same physical block,
+- after a cut in a program step, compare the other units of the same sector as well, above all those
+  that were programmed before it (L1 and L3 count on them, L2 does not),
+- erase each sector that was hit once more, also after cuts in several such erases in a row, and see
+  that all its units then read as erased, take a program step and keep it,
 - do all this again with sectors that were erased as often as the device will ever do it.
 
 For C1 it also has to set the same mark again after the cut, with a cut in that step as well, and to
@@ -317,9 +333,10 @@ elsewhere, rules out C1 and C2 for this part. Good runs only make them likely.
 ## Left out of all contracts
 
 - What a processor does while its supply falls, see above [16].
-- Damage outside the sector or unit that was being worked on. Four of the manuals leave room for it,
-  and on NAND chips a cut can damage what an earlier program step had completed [14].
+- Damage outside the sector or unit that was being worked on. At least four of the manuals leave room
+  for it, and on NAND chips with several bits in a cell a cut can damage what an earlier program step
+  had completed [14].
 - Wear. A sector that has been erased too often does not keep any of these promises.
 - Faults that somebody causes on purpose, for example by disturbing the supply so that a step goes
   wrong. An attacker who only cuts the power is covered as long as the part keeps its contract for cuts
-  at chosen moments as well. The RFID tags in [44] did not.
+  at chosen moments as well. The RFID tags in [45] did not.

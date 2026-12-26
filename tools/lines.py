@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Counts the lines of `src/` in three heaps, without comments, empty lines, imports, attributes and the
+"""Counts the lines of `src/` in heaps, without comments, empty lines, imports, most attributes and the
 first and last lines of traits and blocks.
 
     compiled                 the code that a normal build sees, without the lines that are marked as
@@ -7,7 +7,9 @@ first and last lines of traits and blocks.
     trusted                  what a reader has to believe: everything that is marked as trusted, and the
                              programs that tell the stories of the two theorems in theorems.rs, with
                              the ghost variables in which they write down what happens
-    statements_and_proofs    everything else
+    statements_and_proofs    everything else about the library
+    any_code_trusted         the same as `trusted` for the theorems about any code, in unsteady.rs
+    any_code_proofs          their proofs, in calm.rs and votes.rs
 
     tools/lines.py            counts and compares with results/lines.json
     tools/lines.py --write    counts and writes this file
@@ -26,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOL = ROOT / "target" / "line_count"
 RESULT = ROOT / "results" / "lines.json"
 COMMIT = "7c69201dc9760da87be2306d74fc2f281a4fbf50"
+ABOUT_ANY_CODE = {"unsteady.rs", "calm.rs", "votes.rs"}
 # The kinds of lines that are counted, and those that are left out.
 COUNTED = {"Trusted", "Spec", "Proof", "Exec", "Proof Exec", "Definitions"}
 LEFT_OUT = {"", "Comment", "Directives", "Exec Directives", "Trusted Directives", "Layout"}
@@ -80,7 +83,9 @@ def main() -> None:
     if not (TOOL / "bin" / "line_count").exists():
         source = ["--git", "https://github.com/verus-lang/verus", "--rev", COMMIT, "line_count"]
         subprocess.run(["cargo", "install", "--locked", "--root", TOOL, *source], cwd=ROOT, check=True)
-    lines = Counter(compiled=0, trusted=0, statements_and_proofs=0)
+    lines = Counter(
+        compiled=0, trusted=0, statements_and_proofs=0, any_code_trusted=0, any_code_proofs=0
+    )
     for path in sorted((ROOT / "src").rglob("*.rs")):
         name = path.relative_to(ROOT / "src").as_posix()
         rows = labels(path)
@@ -93,6 +98,9 @@ def main() -> None:
             compiled = set(range(len(source))) - lines_with(r"cfg\(verus_only\)", source)
         for at, (kind, _) in enumerate(rows):
             if kind not in COUNTED:
+                continue
+            if name in ABOUT_ANY_CODE:
+                lines["any_code_trusted" if at in trusted else "any_code_proofs"] += 1
                 continue
             is_code = "Exec" in kind or kind == "Definitions"
             if at in trusted or is_code and name == "theorems.rs":

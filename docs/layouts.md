@@ -9,28 +9,33 @@ one has not begun. In the source code these copies are the steps of a job.
 The marks say how far it had come. A mark takes one write unit, the smallest piece of flash that can be
 programmed. The three layouts differ in what they ask of the flash and in how many erases they need.
 C1, C2 and C3 are the [three contracts](contracts.md#the-three-contracts) for flash. In the pictures a
-dot is a unit that reads as erased, `0` one that is all zeros, and `!` one that a cut has hit. Other
-ways to exchange two images are not covered. The one of embassy-boot needs no scratch sector but one
-more page in the second slot (row 42 of [sources.md](sources.md)). MCUboot has others without one, and
-says that its swap through a scratch sector may be removed (row 40).
+dot is a unit that reads as erased, `0` one that is all zeros, and `!` one that a cut has hit, whatever
+it reads as. Other ways to exchange two images are not covered. The one of embassy-boot needs no
+scratch sector but one more page in the second slot (row 42 of [sources.md](sources.md#practice)).
+MCUboot has others without one, and says that its swap through a scratch sector may be removed (row
+40).
 
 ## Which one to take
 
-L3, if the flash has three sectors to spare for the marks and units of at least four bytes. It holds
-under each contract under which L1 holds, and it needs far fewer erases than L2 if a log has room for
-many marks. L2 is for flash in which a cut in a program step can harm the whole sector. L1 saves one
-sector, but only flash that keeps C1 makes it safe.
+L3 (two logs and a pointer), if units have at least four bytes and the flash has three sectors to spare
+for the marks. It holds with the two promises of the [README](../README.md), and it needs far fewer
+erases than L2 if a log has room for many marks. L2 (three records in turn) is for flash in which a cut
+in a program step can harm the whole sector. L1 (marks and a flag) saves one sector, but it needs a
+third promise, which makes contract C1. The price of all three is space: the marks take whole sectors,
+and on a part with sectors of 128 KB, such as the STM32H743 (row 3), three of them are 384 KB. If the
+reads of a part are not steady, none of the three will do in its flash. Then the marks of this library
+have to lie in [another memory](contracts.md#the-three-contracts).
 
 ## L1, one mark per copy and a flag
 
 One write unit for each copy, written when the copy is complete. embassy-boot keeps its progress in
-this way (row 42 of [sources.md](sources.md)). MCUboot has an entry for each step as well, and it sets
-one more flag when the whole swap is complete (row 40). Neither was checked here. In this layout a mark
-is set to zeros.
+this way (row 42 of [sources.md](sources.md#practice)). MCUboot has an entry for each step as well, and
+it sets one more flag when the whole swap is complete (row 40). Neither was checked here. In this
+layout a mark is set to zeros.
 
 ```
 marks   0 0 0 . . . . . .
-flag    0
+flag    set
 ```
 
 Here the flag is set, so the marks count, and three of nine copies are done.
@@ -58,7 +63,8 @@ after a request that was cut. Three other ways break under C1, as [planted fault
     be writable, and leaves open whether the chip reports it (row 2). In tests of ST some units that a
     cut had hit took no data any more, although they could read as erased, and zeros were the remedy
     (row 9). And on the STM32H743 a second step can leave wrong check bits (row 3). A driver that
-    returns all ones for such a unit has the same effect.
+    returns all ones for such a unit has the same effect. A boot could read each mark back and stop if
+    it still looks erased. Then the device gets stuck as with the chip in the next point.
   - The chip refuses with an error. Then no image is lost, but no boot gets past this mark any more,
     and the device does not start again. A request is never stuck, because it erases the marks and the
     flag before it sets the flag. A test has these cases for all three layouts.
@@ -102,8 +108,9 @@ again at 0, so there is always a record that follows.
   that whole sector. The proof still goes through with such a flash, and only those of L1 and L3 fail,
   since there a cut could take earlier marks along (the planted fault *A program step that is cut can
   damage its whole sector* in [faults.md](faults.md)).
-- If all three records show garbage, a boot does nothing. After a complete `format` only unsteady reads
-  can lead there, so the proofs say nothing about it. A test and the search look after it.
+- If record 2 shows garbage, and the other two do not show which one is the newest, a boot does
+  nothing. After a complete `format` only unsteady reads can lead there, so the proofs say nothing
+  about it. A test and the search look after it.
 - Costs one erase of a mark sector for every copy and one for the request, `3n+1` for each swap.
 
 ## L3, two logs and a pointer
@@ -116,7 +123,7 @@ it is a mark for one more copy. A pointer in a third sector says which of the tw
 log 0     0    0 0 ! . . . . .
 log 1     3    0 0 0 . . . . .
 
-pointer   0    (set, so log 1 counts)
+pointer   set
 ```
 
 The pointer is set, so log 1 counts. Its base is 3 and three marks follow, so six copies are done. Log
@@ -136,7 +143,7 @@ the same way.
   many copies the swap has, as long as one log has room for all marks. If not, every further log that
   has to be opened costs two more.
 
-## Without steady reads
+## With unsteady reads
 
 Under C3 one cut breaks all three layouts, and in the same way. Among the steps of a request there is a
 first one after which a boot goes to work. The power fails in this step.
@@ -146,13 +153,16 @@ first one after which a boot goes to work. The power fails in this step.
 2. At the power-on after that they show what this step was to leave. So the boot goes to work, although
    nobody has asked again.
 
-This holds not only for these layouts, but for all code that goes by nothing but what it reads, and
-whose boot changes nothing when nothing is due, not even after a request that was cut. For such code
-more marks, a vote among copies or a checksum make no difference, because the flash shows first the one
-state and then the other as a whole. It does not take many loose bits for that. In these three layouts
-a single one is enough, whichever it is of the bits that the last step of a request changes. A test
-tries each of them. Whether it helps if a boot writes then as well, for example to clear away what such
-a request has left, is left open here.
+This holds not only for these layouts, but for all code that goes by nothing but what it reads, never
+gives up, and changes nothing in a boot when nothing is due, not even after a request that was cut. For
+such code more marks, a vote among copies or a checksum make no difference, because the flash shows
+first the one state and then the other as a whole. It does not take many loose bits for that. In these
+three layouts a single one is enough, whichever it is of the bits that the last step of a request
+changes. A test tries each of them.
+
+Code whose boots write every time can stand more cuts in a row. For example, L3 loses an image after
+two cuts instead of one if each boot writes to its logs ([a test](../model/test_model.py) of the
+model). But [no code](proof.md#why-no-code-survives-unsteady-reads) stands every number of them.
 
 With the three layouts it is more than an unwanted swap. They do not look at the images. So if the
 application has begun to write another image to slot B in the meantime, slot A gets what there is of
@@ -179,13 +189,14 @@ charges every cut the most expensive operation it could have hit.
 
 A boot with nothing to do erases nothing.
 
-L3 is not presented as a new idea. That a boot does not write on in a log that a cut may have hit is
-also the rule of a verified file system for flash: after a power cut it takes all blocks of its log for
-full (row 22 of [sources.md](sources.md), section 7). Two banks that take turns are a common way to
-store records. The paper on PoWER updates data in two versions, with a Boolean that says which one
-counts (row 18, section 4.2). wolfBoot can keep the journal of its swap in two sectors that take turns
-(row 45), and a pull request for MCUboot, closed without a merge, had two banks for the swap status
-(row 41).
+Neither L2 nor L3 is presented as a new idea. An application note by Atmel lets places in EEPROM take
+turns, each with a number, and finds the newest one after a reset where the next number does not follow
+(row 51 of [sources.md](sources.md#practice)). That a boot does not write on in a log that a cut may
+have hit is also the rule of a verified file system for flash: after a power cut it takes all blocks of
+its log for full (row 22, section 7). Two banks that take turns are a common way to store records. The
+paper on PoWER updates data in two versions, with a Boolean that says which one counts (row 18, section
+4.2). wolfBoot can keep the journal of its swap in two sectors that take turns (row 46), and a pull
+request for MCUboot, closed without a merge, had two banks for the swap status (row 41).
 
 ## The figure in words
 
@@ -208,5 +219,5 @@ cut breaks L1 under C2, with images of one sector:
    is done. Slot A holds the new image and slot B the old one. The second mark still reads as erased.
 3. So the boot after that repeats the second copy, from slot B to slot A, and the new image is gone.
 
-The last line of the figure says 406 lines of code, 479 to trust, 2,207 of proof, 10 seconds to verify,
+The last line of the figure says 406 lines of code, 479 to trust, 2,232 of proof, 25 seconds to verify,
 and 156,033,293 states in one case. [results.md](results.md) explains these numbers.

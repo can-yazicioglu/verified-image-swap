@@ -1,7 +1,8 @@
 # Results
 
-`make results` runs everything again. It writes the files in `results/` and the tables of this page,
-but for the times at the end. That takes about half an hour, most of it for the planted faults.
+`make results` makes all files in `results/` again, and from them the tables on this page and the
+figure, but for the seconds. That takes about an hour on two cores, most of it for the planted faults.
+The tests run with `make check`.
 
 ## Power cuts on the compiled code
 
@@ -11,8 +12,8 @@ cuts can lead to: a cut before, during and after every erase and every program s
 request, also in a boot that goes on after an earlier cut. After each boot that gets through the
 application may write a new image to slot B. The search ends when nothing new turns up. (For file
 systems FiSC crashes real code in many states, also once during the recovery. CrashMonkey and ACE try
-all small workloads there, with a crash after each call that makes data durable, see rows 53 and 54 of
-[sources.md](sources.md).)
+all small workloads there, with a crash after each call that makes data durable, see rows 55 and 56 of
+[sources.md](sources.md#what-storage-promises).)
 
 - *States* are the different contents that the flash can have when the power comes on. This includes
   what no read can tell, for example whether a unit still takes a program step. A new image takes over
@@ -23,10 +24,11 @@ all small workloads there, with a crash after each call that makes data durable,
   [`results/cuts.json`](../results/cuts.json). The column *cuts* that `make check` prints is something
   else: all ways to cut the runs that start in these states, most of which are worked out and not
   carried out.
-- What a cut leaves in a mark: it can read as erased or as garbage, and where the layout looks for
-  zeros or for a number, also as zeros or as each of these numbers. Garbage stands for all other
-  contents, because the library makes no difference between them. After a cut program step a mark can
-  also show what was being written. After a cut erase each mark of the sector is torn on its own.
+- What a cut leaves in a mark: it can read as erased or as garbage, in the flag of L1 and the pointer
+  of L3 also as zeros, and where the layout looks for a number also as each of these numbers. Garbage
+  stands for all other contents, because the library makes no difference between them. After a cut
+  program step a mark can also show what was being written. After a cut erase each mark of the sector
+  is torn on its own.
 - What a cut leaves in image data: it reads as erased or as garbage, or it shows what stood there or
   what was being written. After a cut erase the whole sector is torn in the same way. Here one garbage
   value is enough, because the library only copies image data and never decides anything by it.
@@ -35,11 +37,13 @@ The library runs from each state without a cut, and this run shows what a cut at
 the flash. Then the same run is made again for each of these points, with a real cut, to see that the
 library stops there. Three shortcuts save runs. A cut erase can leave very many different contents in a
 sector of marks. States that differ only in these are run once, as long as the library does not look at
-this sector, and counted in full. A run is not cut again if the library has read the same and has done
-the same before. And in a case that breaks the images are left out once it has lost one and shown the
-wrong order, because then only steps that are not allowed are left to be found. In the largest case
-this leaves 67,524 runs with a real cut. The tests repeat small sizes without shortcuts, with one
-real cut after the other, and count the same numbers.
+this sector, and counted in full. (Jaaru does the same for persistent memory: it tries what a crash can
+have left only where the code reads, see row 62 of [sources.md](sources.md#what-storage-promises).) A
+run is not cut again if the library has read the same and has done the same before. And in a case that
+breaks the images are left out once it has lost one and shown the wrong order, because then only steps
+that are not allowed are left to be found. In the largest case this leaves 67,524 runs with a real
+cut. The tests repeat small sizes without shortcuts, with one real cut after the other, and count the
+same numbers.
 
 Both programs take the list of what a cut can leave from the same
 [specification](specification.md#5-what-the-exhaustive-runs-explore-and-count), so a gap in it would be
@@ -48,7 +52,7 @@ in both. The proofs do not use this list.
 For C1 and C2 the proofs cover what the search leaves out, and a test tries a part of it at random:
 cuts in `format` and while the application writes to slot B, mark sectors that hold zeros or small
 numbers before `format`, units of 1 to 32 bytes, images of up to six sectors, sectors in any place, and
-torn units with any bytes, on 12,000 devices with 40 power-ons each
+torn units with any bytes, on 12,000 devices with 40 boots each
 ([`sim/tests/random_lives.rs`](../sim/tests/random_lives.rs)). With L2 a cut in a program step may
 damage its whole sector there.
 
@@ -123,19 +127,19 @@ One that turns it back to log 0 needs one program step less.
 ## Size on two instruction sets
 
 Bytes of code for a boot, and of routines that the compiler adds, such as copies in RAM and divisions.
-The two targets are `riscv32imc-unknown-none-elf` and `thumbv6m-none-eabi`. The programs have units of
-four bytes and slots that the compiler knows, and it was told to save space. Larger units take more.
+The two targets are `riscv32imc-unknown-none-elf` (RISC-V) and `thumbv6m-none-eabi` (Thumb). The
+programs have units of four bytes and slots that the compiler knows, and it was told to save space.
 `make firmware` prints the same numbers, and it fails if a function that can panic is left. These
 programs are built and never run.
 
 | Target | L1 | L2 | L3 |
 |---|---:|---:|---:|
-| riscv32imc, code | 358 | 842 | 932 |
-| riscv32imc, routines | 0 | 0 | 398 |
-| riscv32imc, together | 358 | 842 | 1,330 |
-| thumbv6m, code | 292 | 688 | 784 |
-| thumbv6m, routines | 438 | 472 | 986 |
-| thumbv6m, together | 730 | 1,160 | 1,770 |
+| RISC-V, code | 358 | 842 | 932 |
+| RISC-V, added | 0 | 0 | 398 |
+| RISC-V, sum | 358 | 842 | 1,330 |
+| Thumb, code | 292 | 688 | 784 |
+| Thumb, added | 438 | 472 | 986 |
+| Thumb, sum | 730 | 1,160 | 1,770 |
 
 ## Lines
 
@@ -143,23 +147,26 @@ programs are built and never run.
 |---|---:|
 | Rust code that a normal build compiles, with all three layouts | 406 |
 | Definitions, statements and stories that a reader has to trust, see [proof.md](proof.md) | 479 |
-| All other statements and proofs, with the tests of the definitions in `src/witness.rs` | 2,207 |
+| All other statements and proofs, with the tests of the definitions in `src/witness.rs` | 2,232 |
+| Definitions and statements of the [theorems about any code](proof.md#why-no-code-survives-unsteady-reads), also to be trusted | 166 |
+| Their proofs, with a test of the definitions | 1,192 |
 
 What is marked as trusted counts in the second row, also the few lines of it that a build compiles.
 Comments, empty lines, imports, attributes, lines with `mod`, the first and last lines of traits,
 `impl` and `verus!` blocks, and a semicolon on a line of its own are not counted. The kind of each line
-comes from `line_count`, a tool in the source code of Verus.
+comes from `line_count`, a tool in the source code of Verus. It takes a few attributes and semicolons
+for a part of what stands beside them, and these few are counted.
 
 ## Time
 
-Measured on 23 December 2026 on a virtual machine with two cores of an Intel Xeon at 2.1 GHz. No check
+Measured on 24 December 2026 on a virtual machine with two cores of an Intel Xeon at 2.1 GHz. No check
 compares these numbers.
 
 | What | Seconds |
 |---|---:|
-| Verus, which reports `137 verified, 0 errors` | 10 |
-| The search on the compiled code, all 54 cases | 120 |
-| The model in Python, the same 54 cases | 60 |
+| Verus, which reports `182 verified, 0 errors` | 25 |
+| The search on the compiled code, all 54 cases | 130 |
+| The model in Python, the same 54 cases | 55 |
 
 The model is faster because it works out what the program does only once for each content of the marks.
 The other search runs the library for each content of the images as well.

@@ -1,10 +1,10 @@
 {
-  "planted": 94,
-  "refused_by_the_proof": 93,
+  "planted": 117,
+  "refused_by_the_proof": 116,
   "in_the_compiled_code": 39,
   "found_by_power_cuts": 29,
   "found_by_other_tests": 10,
-  "in_the_checks": 41,
+  "in_the_checks": 44,
   "faults": [
     {
       "name": "The flag is always erased before the marks, also when it is not set",
@@ -523,6 +523,18 @@
       "as_expected": true
     },
     {
+      "name": "The application writes a new image only if a cut hits all of its sectors",
+      "file": "src/model.rs",
+      "proof": "refused",
+      "refused_in": "`witness::a_new_image_can_be_anything`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
       "name": "One of the two images may get lost",
       "file": "src/model.rs",
       "proof": "refused",
@@ -919,6 +931,18 @@
       "as_expected": true
     },
     {
+      "name": "A boot that finds nothing to do may erase",
+      "file": "src/swap.rs",
+      "proof": "refused",
+      "refused_in": "`witness::one_boot_of_any_swap`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
       "name": "A cut may throw a boot back",
       "file": "src/swap.rs",
       "proof": "refused",
@@ -1123,6 +1147,258 @@
       "as_expected": true
     },
     {
+      "name": "With unsteady reads a cut leaves one content that stays",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::one_calm_more`, `calm::what_a_cut_leaves`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "With steady reads a cut leaves what was there before",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::one_power_on`, `calm::what_a_cut_leaves`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "With old or new a cut leaves the old one",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::old_or_new_is_not_steady`, `calm::what_a_cut_leaves`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A cut can hit units on which the step does not work",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::old_or_new_is_not_steady`, `calm::one_calm_more`, `calm::one_power_on`, `calm::what_a_cut_leaves`, `votes::one_power_on`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A unit can still show what it could show before a complete step on it",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_unit_after`, `calm::one_power_on`, `calm::what_a_cut_leaves`, `votes::written_so_far`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A new flash can show anything if its reads are unsteady",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::what_a_cut_leaves`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "Every unit can show anything, also one that no cut has hit",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_day_stays_inside`, `calm::one_calm_more`, `calm::one_power_on`, `calm::the_order_stays`, `calm::what_a_cut_leaves`, `votes::the_vote_is_right`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A boot does not count if a cut hits the first step after it",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_life_that_goes_right`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "Code does always as asked if it does so in lives of one power-on",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_life_that_goes_right`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A boot that gives up has done as asked",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_life_that_goes_right`, `calm::calm_after`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A request that was cut counts as one that got through",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_life_that_goes_wrong`, `calm::small_code_does_as_asked`, `votes::one_life`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A boot that was cut counts as one that has returned",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::one_power_on`, `votes::one_life`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "A swap counts as unasked although somebody has asked",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::small_code_does_as_asked`, `votes::one_life`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "Code that forgets a request has done as asked",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_life_that_goes_right`, `calm::calm_after`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "Code that exchanges the images although nobody has asked has done as asked",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_life_that_goes_right`, `calm::calm_after`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "The theorem about any code lets the application ask as often as it likes",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`calm::a_life_that_goes_wrong`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "More copies stand one cut in a row more than they are said to",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`votes::enough_copies`, `votes::since_then`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "More copies have to stand cuts only in the last power-ons",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`votes::enough_copies`, `votes::since_then`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "More copies have to do as asked only in lives of one power-on",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`votes::enough_copies`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "The theorem about more copies speaks of single cuts only",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`votes::enough_copies`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
+      "name": "The theorem about more copies counts one copy too few",
+      "file": "src/unsteady.rs",
+      "proof": "refused",
+      "refused_in": "`unsteady::more_copies_stand_more_cuts`, `votes::enough_copies`",
+      "why_accepted": "",
+      "cuts": "same code",
+      "first_wrong": "",
+      "why": "",
+      "test": "",
+      "as_expected": true
+    },
+    {
       "name": "A proof is cut short with an assumption",
       "file": "src/copy.rs",
       "proof": "refused",
@@ -1263,6 +1539,20 @@
       "as_expected": true
     },
     {
+      "name": "A character that Rust takes for a blank hides a macro",
+      "file": "src/copy.rs",
+      "check": "python3 tools/check_trusted.py",
+      "says": "a character outside of ASCII",
+      "as_expected": true
+    },
+    {
+      "name": "Code that nobody proves stands between two attributes in one line",
+      "file": "src/lib.rs",
+      "check": "python3 tools/check_trusted.py",
+      "says": "code outside of verus!",
+      "as_expected": true
+    },
+    {
       "name": "The tests of the definitions drop out",
       "file": "src/lib.rs",
       "check": "python3 tools/proofs.py",
@@ -1351,6 +1641,13 @@
       "file": "model/flash.py",
       "check": "python3 -m unittest --quiet model.test_model",
       "says": "FAILED",
+      "as_expected": true
+    },
+    {
+      "name": "The model replays a run in which nothing goes wrong",
+      "file": "model/replay.py",
+      "check": "python3 -m unittest --quiet model.test_model",
+      "says": "test_a_run_without_a_failure_is_refused",
       "as_expected": true
     },
     {

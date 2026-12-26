@@ -1,5 +1,7 @@
 {
   "compiled": 406,
   "trusted": 479,
-  "statements_and_proofs": 2207
+  "statements_and_proofs": 2232,
+  "any_code_trusted": 166,
+  "any_code_proofs": 1192
 }

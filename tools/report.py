@@ -124,11 +124,12 @@ def costs() -> dict[str, str]:
 
 def sizes(targets: dict[str, dict]) -> list[str]:
     """Three rows for each target: the code of a boot, the routines of the compiler, and the sum."""
+    names = {"riscv32imc-unknown-none-elf": "RISC-V", "thumbv6m-none-eabi": "Thumb"}
     return [
-        f"| {target.partition('-')[0]}, {words} | "
+        f"| {names[target]}, {words} | "
         + " | ".join(f"{size[part]:,}" for size in layouts.values()) + " |"
         for target, layouts in targets.items()
-        for part, words in (("swap", "code"), ("helpers", "routines"), ("together", "together"))
+        for part, words in (("swap", "code"), ("helpers", "added"), ("together", "sum"))
     ]
 
 
@@ -162,6 +163,8 @@ def faults_page() -> str:
         if row["test"]:
             by_test.setdefault(row["test"], []).append(row["name"])
     return filled("faults.md.in", {
+        "PLANTED": str(found["planted"]),
+        "IN_THE_CHECKS": str(found["in_the_checks"]),
         "MISSED": str(found["found_by_other_tests"]),
         "IN_THE_COMPILED_CODE": str(found["in_the_compiled_code"]),
         "IN_CODE": "\n".join(in_code),

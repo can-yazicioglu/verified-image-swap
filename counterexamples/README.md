@@ -5,7 +5,7 @@ layout, the contract and what goes wrong: `image-lost`, or `forbidden-step` for 
 contract does not allow. There is one file for each cross in the figure of the [README](../README.md),
 and one power cut is enough in each of them. For L1 a second file ends at the forbidden step itself.
 Under C3 these are the shortest runs. What breaks all three layouts there in the same way stands in
-[layouts.md](../docs/layouts.md#without-steady-reads), and [a test](../sim/tests/unsteady_reads.rs)
+[layouts.md](../docs/layouts.md#with-unsteady-reads), and [a test](../sim/tests/unsteady_reads.rs)
 plays it.
 
 These runs have images of one sector. In `L1_C2_mixture.txt` they have two, and it shows what the loss

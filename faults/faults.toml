@@ -535,6 +535,27 @@ proof = "refused"
 cuts = "same code"
 
 [[fault]]
+name = "The application writes a new image only if a cut hits all of its sectors"
+file = "src/model.rs"
+old = """
+        0 <= s < before.len() && !(a <= s < a + n) ==> #[trigger] after[s] == before[s]
+}
+
+/// The images that start at sectors `a` and `b` have changed places, bit for bit.
+"""
+new = """
+        0 <= s < before.len() && !(a <= s < a + n) ==> #[trigger] after[s] == before[s]
+    &&& forall|s: int, u: int|
+        0 <= s < before.len() && 0 <= u < after[s].len() && after[s] != before[s]
+            ==> (#[trigger] after[s][u]).past is CutInErase
+}
+
+/// The images that start at sectors `a` and `b` have changed places, bit for bit.
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
 name = "One of the two images may get lost"
 sample = true
 file = "src/model.rs"
@@ -898,8 +919,16 @@ cuts = "same code"
 [[fault]]
 name = "A boot that finds nothing to do may leave its traces"
 file = "src/swap.rs"
-old = "Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@,"
-new = "Ok(Boot::NothingToDo) => !before.due && after == before,"
+old = "Ok(Boot::NothingToDo) => !before.due && final(flash)@ == old(flash)@\n"
+new = "Ok(Boot::NothingToDo) => !before.due && after == before\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A boot that finds nothing to do may erase"
+file = "src/swap.rs"
+old = "\n                        && final(flash).run().erases == old(flash).run().erases,"
+new = ","
 proof = "refused"
 cuts = "same code"
 
@@ -1085,6 +1114,193 @@ new = "    &&& forall|u: int|\n        0 <= u < after[s].len() ==> (#[trigger] a
 proof = "refused"
 cuts = "same code"
 
+# Any code, and what a unit that was cut can show
+
+[[fault]]
+name = "With unsteady reads a cut leaves one content that stays"
+file = "src/unsteady.rs"
+old = "Reads::Unsteady => ISet::full(),"
+new = "Reads::Unsteady => iset![left[u]],"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "With steady reads a cut leaves what was there before"
+file = "src/unsteady.rs"
+old = "Reads::Steady => iset![left[u]],"
+new = "Reads::Steady => self.can[u],"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "With old or new a cut leaves the old one"
+file = "src/unsteady.rs"
+old = "Reads::OldOrNew => self.can[u].insert((step.leaves)(u)),"
+new = "Reads::OldOrNew => self.can[u],"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A cut can hit units on which the step does not work"
+file = "src/unsteady.rs"
+old = """
+                    if step.units.contains(u) {
+                        match self.reads {
+"""
+new = """
+                    if u < left.len() {
+                        match self.reads {
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A unit can still show what it could show before a complete step on it"
+file = "src/unsteady.rs"
+old = "                        iset![(step.leaves)(u)]\n"
+new = "                        self.can[u].insert((step.leaves)(u))\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A new flash can show anything if its reads are unsteady"
+file = "src/unsteady.rs"
+old = "|u: int| iset![holds[u]])"
+new = "|u: int| if reads is Unsteady { ISet::full() } else { iset![holds[u]] })"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Every unit can show anything, also one that no cut has hit"
+file = "src/unsteady.rs"
+old = """
+        &&& shown.len() == self.can.len()
+        &&& forall|u: int| 0 <= u < shown.len() ==> self.can[u].contains(#[trigger] shown[u])
+"""
+new = """
+        shown.len() == self.can.len()
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A boot does not count if a cut hits the first step after it"
+file = "src/unsteady.rs"
+old = "on.cut matches Some(cut) ==> cut.step >= (self.boot)(on.shown).len()"
+new = "on.cut matches Some(cut) ==> cut.step > (self.boot)(on.shown).len()"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Code does always as asked if it does so in lives of one power-on"
+file = "src/unsteady.rs"
+old = "self.can_live(new, life) ==> self.does_as_asked(life)"
+new = "self.can_live(new, life) && life.len() <= 1 ==> self.does_as_asked(life)"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A boot that gives up has done as asked"
+file = "src/unsteady.rs"
+old = """
+                life[i].shown,
+            ) is Some
+"""
+new = """
+                life[i].shown,
+            ) is Some || (self.order)(life[i].shown) is None
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A request that was cut counts as one that got through"
+file = "src/unsteady.rs"
+old = "!(life[i].asks && life[i].cut is Some) && "
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A boot that was cut counts as one that has returned"
+file = "src/unsteady.rs"
+old = "        on.cut matches Some(cut) ==> cut.step >= (self.boot)(on.shown).len()\n"
+new = "        true\n"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A swap counts as unasked although somebody has asked"
+file = "src/unsteady.rs"
+old = " && nobody_asks(life.subrange(i + 1, j))"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Code that forgets a request has done as asked"
+file = "src/unsteady.rs"
+old = "(life[i].shown)) == life[i].asks"
+new = "(life[i].shown)) ==> life[i].asks"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Code that exchanges the images although nobody has asked has done as asked"
+file = "src/unsteady.rs"
+old = "(life[i].shown)) == life[i].asks"
+new = "(life[i].shown)) || !life[i].asks"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The theorem about any code lets the application ask as often as it likes"
+file = "src/unsteady.rs"
+old = " && nobody_asks(life.skip(1))"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "More copies stand one cut in a row more than they are said to"
+file = "src/unsteady.rs"
+old = "all_cut(life, i, i + limit + 1)"
+new = "all_cut(life, i, i + limit + 2)"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "More copies have to stand cuts only in the last power-ons"
+file = "src/unsteady.rs"
+old = "all_cut(life, i, i + limit + 1)"
+new = "all_cut(life, i, i + 1)"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "More copies have to do as asked only in lives of one power-on"
+file = "src/unsteady.rs"
+old = "at_most_in_a_row(life, in_a_row) ==>"
+new = "at_most_in_a_row(life, in_a_row) && life.len() <= 1 ==>"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The theorem about more copies speaks of single cuts only"
+file = "src/unsteady.rs"
+old = "more_copies_stand_more_cuts(limit: nat)\n    ensures"
+new = "more_copies_stand_more_cuts(limit: nat)\n    requires\n        limit <= 1,\n    ensures"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The theorem about more copies counts one copy too few"
+file = "src/unsteady.rs"
+old = "holds.len() == 2 * limit + 1 &&"
+new = "holds.len() == 2 * limit &&"
+proof = "refused"
+cuts = "same code"
+
 # A shortcut in a proof
 
 [[fault]]
@@ -1263,6 +1479,22 @@ run = "python3 tools/check_trusted.py"
 says = "code outside of verus!"
 
 [[check]]
+name = "A character that Rust takes for a blank hides a macro"
+file = "src/copy.rs"
+old = "use crate::flash::Flash;\n"
+new = "use crate::flash::Flash;\ninclude\u200E!(stringify\u200E!(more));\n"
+run = "python3 tools/check_trusted.py"
+says = "a character outside of ASCII"
+
+[[check]]
+name = "Code that nobody proves stands between two attributes in one line"
+file = "src/lib.rs"
+old = "mod copy;\n"
+new = "#[forbid(unsafe_code)] impl swap::Boot { pub fn is_done(self) -> bool { true } } #[forbid(unsafe_code)]\nmod copy;\n"
+run = "python3 tools/check_trusted.py"
+says = "code outside of verus!"
+
+[[check]]
 name = "The tests of the definitions drop out"
 file = "src/lib.rs"
 old = "#[cfg(verus_only)]\nmod witness;\n"
@@ -1367,6 +1599,14 @@ run = "python3 -m unittest --quiet model.test_model"
 says = "FAILED"
 
 [[check]]
+name = "The model replays a run in which nothing goes wrong"
+file = "model/replay.py"
+old = "    expect(header[\"failure\"] in (FORBIDDEN, ORDER, LOST), f\"there is no failure {header['failure']}\")\n"
+new = ""
+run = "python3 -m unittest --quiet model.test_model"
+says = "test_a_run_without_a_failure_is_refused"
+
+[[check]]
 name = "The model lets no new image come in"
 file = "model/graph.py"
 old = "        return put(state, self.scratch, self.outdated[key])\n"
@@ -1401,8 +1641,8 @@ says = "is not up to date"
 [[check]]
 name = "A sentence stands a second time where it is not true"
 file = "README.md"
-old = "- **C3, unsteady reads,** is C2 without the steady reads."
-new = "- **C3, unsteady reads,** is C2 without the steady reads. L2 and L3 hold."
+old = "  complete erase. If a cut hits a request,"
+new = "  complete erase. L2 and L3 hold. If a cut hits a request,"
 run = "python3 tools/claims.py"
 says = "not often enough in docs/claims.md: L2 and L3 hold."
 

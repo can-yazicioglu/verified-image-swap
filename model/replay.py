@@ -102,6 +102,7 @@ def read_run(lines: Sequence[str]) -> tuple[dict[str, str], list[list[Line]]]:
     expect(set(header) == keys, f"the file needs {', '.join(sorted(keys))} and nothing else")
     expect(header["layout"] in LAYOUTS, f"there is no layout {header['layout']}")
     expect(header["contract"] in CONTRACTS, f"there is no contract {header['contract']}")
+    expect(header["failure"] in (FORBIDDEN, ORDER, LOST), f"there is no failure {header['failure']}")
     are_numbers = all(re.fullmatch(NUMBER, header[key]) for key in ("n", "U"))
     expect(are_numbers, "n and U must be numbers")
     expect(int(header["n"]) <= 60 and int(header["U"]) <= 65536, "n or U is too large")
