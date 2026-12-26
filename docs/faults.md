@@ -5,7 +5,7 @@ A check that never fails says little. So `make faults` plants the faults of
 what the checks say.
 
 There are 117 of them in the code, the statements, the definitions and one proof, and
-44 more in the checks themselves.
+59 more in the checks themselves.
 
 The faults are slips that are easy to make: a missing or a wrong step, a wrong order, a wrong number, a
 promise that says too little. They show that the checks can fail, not that nothing else could get
@@ -212,6 +212,8 @@ Each of these commands passes without the fault.
 | The model lets no new image come in | `python3 -m unittest --quiet model.test_model` |
 | The two searches count one state differently | `python3 tools/report.py` |
 | A fault drops out of the list | `python3 tools/report.py` |
+| The page says that one image is gone when both are | `make page` |
+| The page takes garbage that a loose unit has shown for a part of an image | `make page` |
 | The figure shows an old number | `python3 tools/figure.py` |
 | A sentence stands a second time where it is not true | `python3 tools/claims.py` |
 | A sentence stands right below a heading | `python3 tools/claims.py` |
@@ -219,3 +221,16 @@ Each of these commands passes without the fault.
 | The address of a link is missing | `python3 tools/claims.py` |
 | An empty line cuts a table in two | `python3 tools/claims.py` |
 | A number in the README is wrong | `python3 tools/claims.py` |
+| On the page a cut always comes right after a step | `cargo test --quiet --locked --manifest-path page/Cargo.toml` |
+| The page always shows the flash before the run | `cargo test --quiet --locked --manifest-path page/Cargo.toml` |
+| The page shows a unit as steady after a second attempt under C3 | `cargo test --quiet --locked --manifest-path page/Cargo.toml` |
+| On the page a copy does not take its version along | `cargo test --quiet --locked --manifest-path page/Cargo.toml` |
+| The page does not notice that an image is lost | `cargo test --quiet --locked --manifest-path page/Cargo.toml` |
+| The page writes down a cut at another step | `cargo test --quiet --locked --manifest-path page/Cargo.toml` |
+| The page promises that L1 holds under C2 | `make page` |
+| The page counts a unit that reads differently each time as part of an image | `make page` |
+| The page calls an image lost that the scratch sector still holds | `make page` |
+| The page does not say that a later boot can start to copy | `make page` |
+| A button of the page can be pressed at the wrong time | `make page` |
+| The page itself does not start | `make page` |
+| The page says that a mark still reads as erased when it can read as anything | `make page` |

@@ -1631,6 +1631,22 @@ run = "python3 tools/report.py"
 says = "has other faults than"
 
 [[check]]
+name = "The page says that one image is gone when both are"
+file = "page/device.js"
+old = "      \"neither of the two images was in a slot\",\n"
+new = "      \"one of the two images was in neither slot\",\n"
+run = "make page"
+says = "one of the two images was in neither slot"
+
+[[check]]
+name = "The page takes garbage that a loose unit has shown for a part of an image"
+file = "page/src/shown.rs"
+old = "let is_right = shown == self.memory[unit].content;"
+new = "let is_right = true;"
+run = "make page"
+says = "L2 under C3"
+
+[[check]]
 name = "The figure shows an old number"
 file = "docs/figures/answer-dark.svg"
 old = "156,033,293"
@@ -1685,3 +1701,107 @@ old = "[156,033,293 states]"
 new = "[156,033,294 states]"
 run = "python3 tools/claims.py"
 says = "156,033,293"
+
+[[check]]
+name = "On the page a cut always comes right after a step"
+file = "page/src/life.rs"
+old = "let cut = Cut::During(left);"
+new = "let cut = Cut::After;"
+run = "cargo test --quiet --locked --manifest-path page/Cargo.toml"
+says = "a_cut_run_looks_like_the_uncut_one_before --- FAILED"
+
+[[check]]
+name = "The page always shows the flash before the run"
+file = "page/src/pictures.rs"
+old = "pictures.add(step(places, op, false, allowed), places, &flash);"
+new = "pictures.add(step(places, op, false, allowed), places, &life.flash);"
+run = "cargo test --quiet --locked --manifest-path page/Cargo.toml"
+says = "pictures_show_what_the_flash_holds --- FAILED"
+
+[[check]]
+name = "The page shows a unit as steady after a second attempt under C3"
+file = "page/src/shown.rs"
+old = "unit.shaky = !allowed && !places.case.contract.reads_are_steady();"
+new = ""
+run = "cargo test --quiet --locked --manifest-path page/Cargo.toml"
+says = "pictures_show_what_the_flash_holds --- FAILED"
+
+[[check]]
+name = "On the page a copy does not take its version along"
+file = "page/src/shown.rs"
+old = "self.carried = if is_right { self.version[unit] } else { 0 };"
+new = "self.carried = u8::from(is_right);"
+run = "cargo test --quiet --locked --manifest-path page/Cargo.toml"
+says = "versions_follow_the_data --- FAILED"
+
+[[check]]
+name = "The page does not notice that an image is lost"
+file = "page/src/life.rs"
+old = "None => (2, Failure::ImageLost),"
+new = "None => (0, Failure::ImageLost),"
+run = "cargo test --quiet --locked --manifest-path page/Cargo.toml"
+says = "the_shortest_ways_to_lose_an_image --- FAILED"
+
+[[check]]
+name = "The page writes down a cut at another step"
+file = "page/src/life.rs"
+old = "lines.push(Line::IsCut(run.call, step, op, cut));"
+new = "lines.push(Line::IsCut(run.call, step + 1, op, cut));"
+run = "cargo test --quiet --locked --manifest-path page/Cargo.toml"
+says = "a_life_that_went_wrong_can_be_replayed --- FAILED"
+
+[[check]]
+name = "The page promises that L1 holds under C2"
+file = "page/device.js"
+old = "2: [2, 3]"
+new = "2: [1, 2, 3]"
+run = "make page"
+says = "L1 under C2"
+
+[[check]]
+name = "The page counts a unit that reads differently each time as part of an image"
+file = "page/device.js"
+old = "!unit.isShaky && "
+new = ""
+run = "make page"
+says = "under C3"
+
+[[check]]
+name = "The page calls an image lost that the scratch sector still holds"
+file = "page/device.js"
+old = "version !== inScratch"
+new = "version > 0"
+run = "make page"
+says = "is in neither slot, only in the scratch sector"
+
+[[check]]
+name = "The page does not say that a later boot can start to copy"
+file = "page/device.js"
+old = "this.contract === 3 ? 1000 : 1"
+new = "1"
+run = "make page"
+says = "L2 under C3"
+
+[[check]]
+name = "A button of the page can be pressed at the wrong time"
+file = "page/page.js"
+old = '$("boot").disabled = !isIdle;'
+new = '$("boot").disabled = false;'
+run = "make page"
+says = "the page with L1 under C1"
+
+[[check]]
+name = "The page itself does not start"
+file = "page/page.js"
+old = "function start() {"
+new = "function begin() {"
+run = "make page"
+says = "start is not defined"
+
+[[check]]
+name = "The page says that a mark still reads as erased when it can read as anything"
+file = "page/device.js"
+old = "isShaky ? effects.shaky : "
+new = ""
+run = "make page"
+says = "still reads as erased"

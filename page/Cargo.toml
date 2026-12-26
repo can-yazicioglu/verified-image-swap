@@ -1,0 +1,23 @@
+[package]
+name = "page"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Runs the compiled image swap in a web page, where a visitor cuts its power"
+publish = false
+
+# Built for WebAssembly and with its own profile, so it is not part of the workspace around it.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+power-cuts = { path = "../sim" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

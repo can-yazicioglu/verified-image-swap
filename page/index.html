@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cut the power: a firmware swap on simulated flash</title>
+<meta name="description" content="Compiled Rust code swaps two firmware images on a simulated flash. Cut its power at any step and try to lose an image.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16'/%3E%3Cpath d='M9 1 4 9h4l-1 6 5-8H8z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="page.css">
+<noscript><style>#status { display: none; }</style></noscript>
+</head>
+<body data-power="on">
+<header>
+  <h1>Cut the power</h1>
+  <p>To update its firmware, this device swaps two images in its flash. Cut its power in any step, as often as
+  you like. Whether both images survive depends on what the flash promises and on how the code keeps its
+  progress. You can <a href="#choices">choose both</a>.</p>
+  <p id="challenge"></p>
+</header>
+
+<main>
+<figure id="device">
+  <p id="status" aria-hidden="true">The compiled code is loading. If this line stays, the browser cannot run it.</p>
+  <p id="spoken" class="only-spoken" role="status"></p>
+  <noscript><p>This page needs JavaScript and WebAssembly.</p></noscript>
+  <div id="flash" role="img" aria-label="The flash"></div>
+  <input id="track" class="is-hidden" type="range" min="1" max="2" value="1" aria-label="Step of this run">
+  <div class="controls">
+    <button id="cut" class="loud" disabled>Cut the power</button>
+    <button id="pause" disabled>Pause</button>
+  </div>
+  <div class="controls">
+    <button id="ask" disabled>Ask for a swap</button>
+    <button id="write" disabled>Write a new image</button>
+    <button id="boot" disabled>Restart</button>
+    <button id="reset" disabled>New device</button>
+  </div>
+  <fieldset id="damage">
+    <legend>A cut leaves the unit</legend>
+    <label><input type="radio" name="damage" value="0" checked> looking erased</label>
+    <label><input type="radio" name="damage" value="1"> looking finished</label>
+    <label><input type="radio" name="damage" value="2"> with anything in it</label>
+  </fieldset>
+  <p id="under-c2" class="note" hidden>On this flash a second attempt to write a unit has no effect, and the flash does
+    not say so. This is why one cut can lose an image here. (If a cut hits the second attempt, it can leave anything.)
+    None of the
+    <a href="https://github.com/can-yazicioglu/verified-image-swap/blob/main/docs/contracts.md#what-manuals-say">six
+    manuals</a> read for this project describes such a chip.</p>
+  <p id="under-c3" class="note" hidden>Under C3 chance decides what a unit that a cut has hit shows at each read. So even
+    the right cut may need more than one try.</p>
+  <figcaption>Figure 1. The flash, which is all that is left when the power is gone. Each row is a sector,
+    and each box a unit. Units that are never used are left out. An erase clears a whole row, and then each
+    unit takes one write. A restart is a boot. If a swap was asked for, it makes three copies: slot A to scratch,
+    slot B to slot A, scratch to slot B.
+    <span id="numbers"></span> During a run the slider picks the step. In your own runs a step is drawn as it
+    would end without a cut.
+    <span class="keys">
+      <span><i class="unit now"></i> this step</span>
+      <span><i class="unit refused"></i> a step that is not allowed</span>
+      <span><i class="unit was-cut"></i> hit by a cut</span>
+      <span><i class="unit shaky">~</i> different at each read</span>
+      <span><i class="unit garbage">?</i> garbage</span>
+      <span><i class="unit stale">v1</i> an image that was replaced</span>
+    </span>
+  </figcaption>
+</figure>
+
+<section id="story">
+  <div class="controls">
+    <button id="many" disabled>Cut 10,000 times at random</button>
+    <button id="show" disabled>Show me how it breaks</button>
+  </div>
+  <h2>What has happened</h2>
+  <ol id="log"></ol>
+  <details id="file" hidden>
+    <summary>The run up to the first failure, as a file</summary>
+    <p>Save it <a id="save" download="run.txt">as <code>run.txt</code></a> in a clone of the repository. Then
+    <code>cargo run --release --package power-cuts -- demo run.txt</code> tells it again, step by step.</p>
+    <pre id="text" tabindex="0" role="region" aria-label="The run as a file"></pre>
+  </details>
+</section>
+
+<section id="choices">
+  <fieldset>
+    <legend>Table 1. What the flash promises</legend>
+    <label><input type="radio" name="contract" value="1"> <b>C1</b>
+      <span>Zero again. If a cut hits the write of a unit and it still reads as erased, zeros can still be
+      written to it. What a cut has hit reads the same every time, and nothing else changes.</span></label>
+    <label><input type="radio" name="contract" value="2" checked> <b>C2</b>
+      <span>One attempt. A unit takes one write between two erases, also if a cut hits it. What a cut has
+      hit reads the same every time, and nothing else changes.</span></label>
+    <label><input type="radio" name="contract" value="3"> <b>C3</b>
+      <span>Unsteady reads. Like C2, but each read of a unit that a cut has hit can show anything.</span></label>
+  </fieldset>
+  <fieldset>
+    <legend>Table 2. How the code keeps its progress</legend>
+    <label><input type="radio" name="layout" value="1" checked> <b>L1</b>
+      <span>Marks and a flag. Each of the three copies gets a mark when it is done, and the flag says
+      whether the marks count.</span></label>
+    <label><input type="radio" name="layout" value="2"> <b>L2</b>
+      <span>Three records in turn. The newest one says which copy is next.</span></label>
+    <label><input type="radio" name="layout" value="3"> <b>L3</b>
+      <span>Two logs and a pointer. Each copy gets a mark in one of the logs, and the pointer says which
+      log counts.</span></label>
+  </fieldset>
+  <p><span id="verdict"></span> <a href="#device">Try it.</a></p>
+</section>
+</main>
+
+<footer>
+  <p>This page runs the compiled Rust code of
+  <a href="https://github.com/can-yazicioglu/verified-image-swap">verified-image-swap</a> as WebAssembly
+  (<span id="size">about 180 kB</span>), on the simulated flash that the repository uses for its own
+  search. Here an image is one sector of four units. The proofs in the repository hold for images of any
+  size. The compiled code contains parts of the standard library of Rust, under
+  <a href="licences.html">these licences</a>.</p>
+</footer>
+<script src="page.js" type="module"></script>
+</body>
+</html>

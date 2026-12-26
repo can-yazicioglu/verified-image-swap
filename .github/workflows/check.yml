@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+# A newer push takes over, so that an older run cannot put an older page online.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   proofs:
     runs-on: ubuntu-24.04
@@ -43,6 +48,25 @@ jobs:
         run: rustup toolchain install
       - name: Build for two instruction sets
         run: make firmware
+      - name: Format
+        run: cd firmware && cargo fmt --check
+
+  page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust
+        run: rustup toolchain install
+      - name: Test and build the web page
+        run: make page
+      - name: Format and lints
+        run: cd page && cargo fmt --check && cargo clippy --quiet --all-targets -- --deny warnings
+      - name: Hand it over to the job below
+        if: github.repository == 'can-yazicioglu/verified-image-swap' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: target/page
 
   faults:
     runs-on: ubuntu-24.04
@@ -53,3 +77,20 @@ jobs:
         run: rustup toolchain install
       - name: Plant one fault for each layer
         run: python3 tools/faults.py --sample
+
+  # The page goes online only if everything above has passed.
+  publish:
+    needs: [proofs, power-cuts, firmware, page, faults]
+    if: github.repository == 'can-yazicioglu/verified-image-swap' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Put the page online
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

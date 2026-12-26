@@ -15,6 +15,9 @@
 can do it.** None of the [six chip manuals](docs/contracts.md#what-manuals-say) that were read makes
 the first promise, and at least four leave room for damage elsewhere.
 
+**[Cut the power yourself](https://can-yazicioglu.github.io/verified-image-swap/)**: a web page runs
+the compiled code on a simulated flash, and you try to lose an image.
+
 Flash is erased in sectors and programmed in much smaller units. Firmware is usually built to run from
 one fixed place in it, slot A. A new image arrives in slot B. To keep the old one as well, an update
 can exchange the two, sector by sector, through a scratch sector, as [MCUboot][mcuboot] can. The
@@ -163,6 +166,7 @@ update][rocq]. See [docs/sources.md](docs/sources.md) for all sources.
   which something goes wrong
 - [`model/`](model): The same search in Python
 - [`firmware/`](firmware): The library built for two instruction sets
+- [`page/`](page): The web page, built with `make page` (needs Node)
 - [`faults/`](faults), [`tools/`](tools), [`results/`](results): Planted faults, scripts, and all
   numbers
 - [`docs/`](docs): The [layouts](docs/layouts.md), the [contracts](docs/contracts.md), the

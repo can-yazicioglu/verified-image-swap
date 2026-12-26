@@ -171,7 +171,7 @@ other way round):
   `boot()` returns, such a request is settled: the order that the images have at this moment is the
   one that is due from then on, until the next request. If this `boot()` returns SWAPPED, only the
   exchanged order is right.
-- **T3** Every call ends. A swap that was cut goes on with the first step that has no mark.
+- **T3** Every call ends. A swap that was cut goes on with the first copy that has no mark.
 - **T4** `boot()` in an idle state returns NOTHING_TO_DO and changes nothing. After a swap the next
   request is possible at once.
 - **T5** No program step is started that the contract does not allow, and no sector outside the
@@ -238,11 +238,12 @@ Both programs also search these layouts and have to find a failure in each of th
    leave a flag that is not set and takes nothing.
 4. L2 with two sectors instead of three.
 5. L3 where `resume` goes on in the current log instead of opening the other one, under C2.
-6. L1 where the last mark that is set counts, whatever stands before it, under C2. The steps done are the
-   index of this mark plus one. Under C1 the search finds no failure for images of one and two sectors.
+6. L1 where the last mark that is set counts, whatever stands before it, under C2. The copies done are
+   the index of this mark plus one. Under C1 the search finds no failure for images of one and two
+   sectors.
 
 The model alone also searches L1 with one more mark, `M[3n]`, which says that the whole swap is
-complete. It is set after the last step, and then nothing is due, whatever the other marks show. If all
+complete. It is set after the last copy, and then nothing is due, whatever the other marks show. If all
 other marks are set and this one is not, `boot` sets it and makes no copy. Under C2 one cut is still
 enough for a step that is not allowed and for the wrong order, but an image is lost only after two.
 Under C1 the search finds no failure. Both are for images of one and two sectors.
@@ -279,9 +280,9 @@ power on
   a cut.
 - Steps are erases and program steps. They are counted from 1 within one call of `boot` or `ask`.
   Reads are not counted.
-- `failure` is `forbidden-step`, `wrong-order` or `image-lost`. Files are written for
-  `forbidden-step` and `image-lost`. A file ends with the first failure. Only in a `forbidden-step` file
-  is a step that is not allowed a failure.
+- `failure` is `forbidden-step`, `wrong-order` or `image-lost`. The search writes files for
+  `forbidden-step` and `image-lost`, and the web page for `wrong-order` too. A file ends with the first
+  failure. Only in a `forbidden-step` file is a step that is not allowed a failure.
 - The lines of a block stand in the order in which they come true, first those of `boot`, then those
   of `ask`. Between the two there can be the line `new image in B`. `CALL` is `boot` or `ask`:
   - `CALL returns RESULT` with `RESULT` one of `NOTHING_TO_DO`, `SWAPPED`, `ALREADY_DUE`, `ASKED`
@@ -292,7 +293,7 @@ power on
   - `CALL goes on after step N, OPERATION, not allowed, leaves CONTENTS` (not in a `forbidden-step`
     file: the step is carried out and leaves this. The same call goes on, so another line for the
     same call follows.)
-  - `read N of CALL, H[0], shows CONTENTS` (only under C3: what a read of a shaky unit gives. Reads
+  - `read N of CALL, H[0], shows CONTENT` (only under C3: what a read of a shaky unit gives. Reads
     are counted from 1 within the call, and only reads of shaky units are listed.)
   - `lost A[0]` (last line of an `image-lost` file: a slot sector that is wrong at the end)
 - `OPERATION` is `erase NAME` or `program NAME[UNIT] CONTENT`.

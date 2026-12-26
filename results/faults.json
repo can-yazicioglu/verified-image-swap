@@ -4,7 +4,7 @@
   "in_the_compiled_code": 39,
   "found_by_power_cuts": 29,
   "found_by_other_tests": 10,
-  "in_the_checks": 44,
+  "in_the_checks": 59,
   "faults": [
     {
       "name": "The flag is always erased before the marks, also when it is not set",
@@ -1672,6 +1672,20 @@
       "as_expected": true
     },
     {
+      "name": "The page says that one image is gone when both are",
+      "file": "page/device.js",
+      "check": "make page",
+      "says": "one of the two images was in neither slot",
+      "as_expected": true
+    },
+    {
+      "name": "The page takes garbage that a loose unit has shown for a part of an image",
+      "file": "page/src/shown.rs",
+      "check": "make page",
+      "says": "L2 under C3",
+      "as_expected": true
+    },
+    {
       "name": "The figure shows an old number",
       "file": "docs/figures/answer-dark.svg",
       "check": "python3 tools/figure.py",
@@ -1718,6 +1732,97 @@
       "file": "README.md",
       "check": "python3 tools/claims.py",
       "says": "156,033,293",
+      "as_expected": true
+    },
+    {
+      "name": "On the page a cut always comes right after a step",
+      "file": "page/src/life.rs",
+      "check": "cargo test --quiet --locked --manifest-path page/Cargo.toml",
+      "says": "a_cut_run_looks_like_the_uncut_one_before --- FAILED",
+      "as_expected": true
+    },
+    {
+      "name": "The page always shows the flash before the run",
+      "file": "page/src/pictures.rs",
+      "check": "cargo test --quiet --locked --manifest-path page/Cargo.toml",
+      "says": "pictures_show_what_the_flash_holds --- FAILED",
+      "as_expected": true
+    },
+    {
+      "name": "The page shows a unit as steady after a second attempt under C3",
+      "file": "page/src/shown.rs",
+      "check": "cargo test --quiet --locked --manifest-path page/Cargo.toml",
+      "says": "pictures_show_what_the_flash_holds --- FAILED",
+      "as_expected": true
+    },
+    {
+      "name": "On the page a copy does not take its version along",
+      "file": "page/src/shown.rs",
+      "check": "cargo test --quiet --locked --manifest-path page/Cargo.toml",
+      "says": "versions_follow_the_data --- FAILED",
+      "as_expected": true
+    },
+    {
+      "name": "The page does not notice that an image is lost",
+      "file": "page/src/life.rs",
+      "check": "cargo test --quiet --locked --manifest-path page/Cargo.toml",
+      "says": "the_shortest_ways_to_lose_an_image --- FAILED",
+      "as_expected": true
+    },
+    {
+      "name": "The page writes down a cut at another step",
+      "file": "page/src/life.rs",
+      "check": "cargo test --quiet --locked --manifest-path page/Cargo.toml",
+      "says": "a_life_that_went_wrong_can_be_replayed --- FAILED",
+      "as_expected": true
+    },
+    {
+      "name": "The page promises that L1 holds under C2",
+      "file": "page/device.js",
+      "check": "make page",
+      "says": "L1 under C2",
+      "as_expected": true
+    },
+    {
+      "name": "The page counts a unit that reads differently each time as part of an image",
+      "file": "page/device.js",
+      "check": "make page",
+      "says": "under C3",
+      "as_expected": true
+    },
+    {
+      "name": "The page calls an image lost that the scratch sector still holds",
+      "file": "page/device.js",
+      "check": "make page",
+      "says": "is in neither slot, only in the scratch sector",
+      "as_expected": true
+    },
+    {
+      "name": "The page does not say that a later boot can start to copy",
+      "file": "page/device.js",
+      "check": "make page",
+      "says": "L2 under C3",
+      "as_expected": true
+    },
+    {
+      "name": "A button of the page can be pressed at the wrong time",
+      "file": "page/page.js",
+      "check": "make page",
+      "says": "the page with L1 under C1",
+      "as_expected": true
+    },
+    {
+      "name": "The page itself does not start",
+      "file": "page/page.js",
+      "check": "make page",
+      "says": "start is not defined",
+      "as_expected": true
+    },
+    {
+      "name": "The page says that a mark still reads as erased when it can read as anything",
+      "file": "page/device.js",
+      "check": "make page",
+      "says": "still reads as erased",
       "as_expected": true
     }
   ]
