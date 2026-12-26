@@ -59,7 +59,7 @@ python:
 
 build:
 	@command -v cargo > /dev/null || { echo "This needs Rust, see https://rustup.rs"; exit 1; }
-	@cargo --version > /dev/null
+	@cargo --version >&2
 	@test -x target/release/power-cuts || echo "Building, which takes a minute or two the first time."
 	@cargo build --quiet --locked --release --package power-cuts
 

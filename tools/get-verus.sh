@@ -70,6 +70,8 @@ if ! "${verus%/*}/z3" --version >/dev/null; then
 fi
 # Verus calls the Rust that it was built with.
 if ! rustup run 1.100.1 rustc --version >/dev/null 2>&1; then
-    rustup toolchain install 1.100.1 --profile minimal --no-self-update >&2
+    # The number stands in rust-toolchain.toml. Older versions of rustup install this Rust as soon as it
+    # is called, and newer ones may have to be asked.
+    (cd "$root" && { rustc --version || rustup toolchain install --no-self-update; }) >&2
 fi
 echo "$verus"
