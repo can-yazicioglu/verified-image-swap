@@ -7,7 +7,7 @@ use crate::device::{Call, Reply};
 use crate::due::{Due, Failure};
 use crate::flash::{Cut, Event};
 use crate::states::{State, ANY_TORN};
-use crate::written::{Line, WrittenRun};
+use crate::written::{lines_of, Line, WrittenRun};
 
 const NO_LOOK: &str = "no sector is open here";
 
@@ -220,38 +220,4 @@ impl Search<'_> {
                 stage.state.sector(index) == state.sector(index) || (is_lost && sector.is_data())
             })
     }
-}
-
-/// What a file says about the events of a run: reads of shaky units and steps not allowed.
-fn lines_of(call: Call, events: &[Event]) -> Vec<Line> {
-    let (mut reads, mut steps) = (0, 0);
-    let mut lines = Vec::new();
-    for event in events {
-        match *event {
-            Event::Read {
-                sector,
-                unit,
-                shown,
-                shaky,
-            } => {
-                reads += 1;
-                if shaky {
-                    lines.push(Line::Read {
-                        number: reads,
-                        call,
-                        sector,
-                        unit,
-                        shows: shown,
-                    });
-                }
-            }
-            Event::Step { op, allowed, left } => {
-                steps += 1;
-                if !allowed {
-                    lines.push(Line::GoesOn(call, steps, op, left));
-                }
-            }
-        }
-    }
-    lines
 }

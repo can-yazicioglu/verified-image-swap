@@ -25,7 +25,7 @@ use crate::case::{Case, Contract, Layout};
 use crate::content::Content;
 use crate::device::{Call, Reply};
 use crate::due::Failure;
-use crate::flash::{Cut, Op};
+use crate::flash::{Cut, Event, Op};
 use crate::places::{Places, Sector};
 use std::fmt;
 use std::str::FromStr;
@@ -291,6 +291,40 @@ fn parse_unit(text: &str, places: &Places) -> Option<(Sector, u32)> {
     let (sector, unit) = text.strip_suffix(']')?.rsplit_once('[')?;
     let unit = parse_number(unit).filter(|&unit| unit < places.case.units)?;
     Some((parse_sector(sector, places)?, unit))
+}
+
+/// What a file says about the events of a run: reads of shaky units and steps not allowed.
+pub fn lines_of(call: Call, events: &[Event]) -> Vec<Line> {
+    let (mut reads, mut steps) = (0, 0);
+    let mut lines = Vec::new();
+    for event in events {
+        match *event {
+            Event::Read {
+                sector,
+                unit,
+                shown,
+                shaky,
+            } => {
+                reads += 1;
+                if shaky {
+                    lines.push(Line::Read {
+                        number: reads,
+                        call,
+                        sector,
+                        unit,
+                        shows: shown,
+                    });
+                }
+            }
+            Event::Step { op, allowed, left } => {
+                steps += 1;
+                if !allowed {
+                    lines.push(Line::GoesOn(call, steps, op, left));
+                }
+            }
+        }
+    }
+    lines
 }
 
 /// Breaks a text into lines of at most this many characters.
