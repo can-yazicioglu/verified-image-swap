@@ -10,7 +10,7 @@ checksum = "6245d59a3e82a7fc217c5828a6692dbc6dfb63a0c8c90495621f7b9d79704a0e"
 
 [[package]]
 name = "power-cuts"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "verified-image-swap",
 ]
@@ -63,7 +63,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "verified-image-swap"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "verus_builtin_macros",
 ]

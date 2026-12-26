@@ -177,7 +177,7 @@ lines in `Cargo.toml` bring it in:
 ```toml
 [dependencies.verified-image-swap]
 git = "https://github.com/can-yazicioglu/verified-image-swap"
-tag = "v1.0.0"
+tag = "v1.1.0"
 ```
 
 ### The calls

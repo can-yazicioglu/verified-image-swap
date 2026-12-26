@@ -6,8 +6,8 @@ authors:
   - family-names: Yazıcıoğlu
     given-names: Can
     orcid: https://orcid.org/0009-0002-5685-7479
-version: 1.0.0
-date-released: 2026-12-24
+version: 1.1.0
+date-released: 2026-12-27
 license: MIT
 repository-code: https://github.com/can-yazicioglu/verified-image-swap
 keywords:
