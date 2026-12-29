@@ -3,6 +3,7 @@
 # make demo      one power cut loses an image, step by step. RUN=file tells another run
 # make firmware  the size on two instruction sets
 # make page      tests the web page and puts it into target/page
+# make core      the search once more with the library on a RISC-V core (a quarter of an hour)
 # make lines     how much code and how much proof
 # make faults    plants every fault and sees which checks notice (more than two hours)
 # make results   makes all numbers, tables and figures again (about three hours on two cores)
@@ -11,9 +12,10 @@
 # is not the same (for the demo `make check` does this). Only `make results` writes these files.
 #
 # Most of them need rustup, which fetches the pinned Rust, and Python 3.11 or newer. `make verify` also
-# needs curl and unzip, to download Verus once (40 MB). `make page`, `make faults` and `make results` need
-# Node 18 or newer. The first time `make firmware` and `make page` fetch more targets of Rust, and
-# `make lines` builds a tool from the source code of Verus.
+# needs curl and unzip, to download Verus once (40 MB). `make page` needs Node 18 or newer, and `make core`
+# curl, g++ and Verilator. `make faults` and `make results` need all of this. The first time `make firmware`
+# and `make page` fetch more targets of Rust, and `make lines` builds a tool from the source code of
+# Verus.
 
 PYTHON = python3
 # All files here are UTF-8, whatever the locale says.
@@ -21,7 +23,7 @@ export PYTHONUTF8 = 1
 CUTS = cargo run --quiet --locked --release --package power-cuts --
 RUN = counterexamples/L1_C2_image-lost.txt
 
-.PHONY: check test search claims verify demo firmware page lines faults results python build
+.PHONY: check test search claims verify demo firmware page core lines faults results python build
 
 check: python test search claims
 	@echo "All checks passed. The proofs have a check of their own: make verify"
@@ -81,6 +83,9 @@ page:
 	node page/test.mjs target/page/swap.wasm
 	@echo "To see it: $(PYTHON) -m http.server --directory target/page"
 
+core: build
+	$(PYTHON) tools/core.py
+
 lines: python
 	$(PYTHON) tools/lines.py
 
@@ -95,6 +100,7 @@ results: python build
 	$(PYTHON) -m model explore --json results/model.json
 	$(PYTHON) tools/proofs.py --write
 	$(PYTHON) tools/size.py --write
+	$(PYTHON) tools/core.py --write
 	$(PYTHON) tools/lines.py --write
 	$(PYTHON) tools/report.py --write
 	$(PYTHON) tools/figure.py --write

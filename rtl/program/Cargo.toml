@@ -1,0 +1,19 @@
+[package]
+name = "on-a-core"
+version = "1.1.0"
+edition = "2021"
+license = "MIT"
+description = "The image swap as a program for a RISC-V core"
+publish = false
+
+# Built for another target and with its own profile, so it is not part of the workspace around it.
+[workspace]
+
+[dependencies]
+verified-image-swap = { path = "../.." }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

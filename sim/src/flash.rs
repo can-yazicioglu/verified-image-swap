@@ -147,6 +147,11 @@ impl<'a> SimFlash<'a> {
         }
     }
 
+    /// What has happened in this call.
+    pub fn events(&self) -> &[Event] {
+        self.events
+    }
+
     /// How many erases and program steps were started.
     pub fn steps(&self) -> u32 {
         self.steps

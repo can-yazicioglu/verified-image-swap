@@ -68,6 +68,20 @@ jobs:
         with:
           path: target/page
 
+  core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned Rust
+        run: rustup toolchain install
+      - name: Install Verilator
+        run: sudo apt-get update --quiet=2 && sudo apt-get install --quiet=2 verilator
+      - name: Power cuts with the library on a RISC-V core, for the smallest sectors
+        run: python3 tools/core.py --sample
+      - name: Format
+        run: cd rtl/program && cargo fmt --check
+
   faults:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -83,7 +97,7 @@ jobs:
 
   # The page goes online only if everything above has passed.
   publish:
-    needs: [proofs, power-cuts, firmware, page, faults]
+    needs: [proofs, power-cuts, firmware, page, core, faults]
     if: github.repository == 'can-yazicioglu/verified-image-swap' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20

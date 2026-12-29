@@ -90,6 +90,8 @@ that can be programmed, can be programmed once.
 - **A second program.** A model in Python, written from the same
   [specification](docs/specification.md), shares no code with the first one. The two agree in all 75
   cases.
+- **On a RISC-V core.** The same search with the library as machine code, on a [core in RTL
+  simulation](rtl/README.md), makes no difference in the 27 cases with images of one sector.
 - **Planted faults.** Of [155 faults](docs/faults.md), put one at a time into code, statements,
   definitions and one proof, Verus refuses 154. The other one matters only with unsteady reads.
 
@@ -152,7 +154,7 @@ sources.
   lines](docs/specification.md#3-mark-layouts))
 - [`sim/`](sim), [`counterexamples/`](counterexamples): Power cuts on the compiled library, and runs in
   which something goes wrong
-- [`model/`](model): The same search in Python
+- [`model/`](model), [`rtl/`](rtl): The same search in Python, and with the library on a RISC-V core
 - [`firmware/`](firmware), [`page/`](page): The library built for two instruction sets, and the web
   page
 - [`faults/`](faults), [`tools/`](tools), [`results/`](results): Planted faults, scripts, and all

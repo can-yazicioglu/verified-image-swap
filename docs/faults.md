@@ -5,7 +5,7 @@ A check that never fails says little. So `make faults` plants the faults of
 what the checks say.
 
 There are 155 of them in the code, the statements, the definitions and one proof, and
-63 more in the checks themselves.
+67 more in the checks themselves.
 
 The faults are slips that are easy to make: a missing or a wrong step, a wrong order, a wrong number, a
 promise that says too little. They show that the checks can fail, not that nothing else could get
@@ -215,7 +215,8 @@ notice all 105.
 
 ## In the checks themselves
 
-Each of these commands passes without the fault.
+Each of these commands passes without the fault. Those with `make page` need Node, and those with
+`tools/core.py` need Verilator, see [rtl/README.md](../rtl/README.md).
 
 | Fault | Check that fails |
 |---|---|
@@ -249,6 +250,10 @@ Each of these commands passes without the fault.
 | The search does not mind if a boot says that it has swapped although nobody has asked | `cargo test --quiet --locked --package power-cuts --test broken_layouts` |
 | The search does not mind if a request is refused | `cargo test --quiet --locked --package power-cuts --test broken_layouts` |
 | The search does not mind if the library goes on after a cut | `cargo test --quiet --locked --package power-cuts --test broken_layouts` |
+| The driver on the core writes half of each unit | `python3 tools/core.py --sample` |
+| The driver on the core reads each unit twice | `python3 tools/core.py --sample` |
+| The core goes on after a power cut | `python3 tools/core.py --sample` |
+| The core cannot divide | `python3 tools/core.py --sample` |
 | A counterexample says something else | `cargo run --quiet --locked --release --package power-cuts -- replay counterexamples/L1_C2_image-lost.txt` |
 | The same counterexample in the model | `python3 -m model replay counterexamples/L1_C2_image-lost.txt` |
 | The model forgets that an erase can be cut | `python3 -m unittest --quiet model.test_model` |

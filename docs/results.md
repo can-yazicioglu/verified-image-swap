@@ -168,6 +168,15 @@ A trial is confirmed, which is part of its price here. If it goes back, the
 price is that of the request and of two boots. In both cases every second trial
 takes one program step more or less to turn the pointer.
 
+## On a RISC-V core
+
+`make core` does the search of the 27 cases with images of one sector again, with the library
+as machine code on a RISC-V core in RTL simulation. [rtl/README.md](../rtl/README.md) says how. In each
+case the core reads, erases and programs the same in the same order, and the states, the runs, the cuts
+and the verdicts are the same. The power comes on 1,601,974 times, and the core works for
+5,000,058,008 clock cycles. The workflow repeats this on each push for the smallest sectors of each
+layout.
+
 ## Size on two instruction sets
 
 Bytes of code for a boot, for a trial with the confirmation, and of routines that the compiler adds,

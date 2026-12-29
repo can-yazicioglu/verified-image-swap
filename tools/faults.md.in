@@ -41,7 +41,8 @@ notice all {IN_STATEMENTS_COUNT}.
 
 ## In the checks themselves
 
-Each of these commands passes without the fault.
+Each of these commands passes without the fault. Those with `make page` need Node, and those with
+`tools/core.py` need Verilator, see [rtl/README.md](../rtl/README.md).
 
 | Fault | Check that fails |
 |---|---|

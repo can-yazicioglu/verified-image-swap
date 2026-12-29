@@ -83,6 +83,7 @@ def summary() -> dict:
         "faults": {key: value for key, value in faults.items() if isinstance(value, int)},
         "lines": result("lines"),
         "size": size,
+        "core": result("core"),
     }
 
 
@@ -176,6 +177,9 @@ def results_page(numbers: dict) -> str:
         **costs(),
         "CUT_RUNS": f"{numbers['runs_with_a_cut']:,}",
         "CASES": str(numbers["cases"]),
+        "CORE_CASES": str(result("core")["cases"]),
+        "CORE_POWER_ONS": f"{result('core')['power_ons']:,}",
+        "CORE_CYCLES": f"{result('core')['clock_cycles']:,}",
         "VERIFIED": str(numbers["verified"]),
         "ERRORS": str(numbers["errors"]),
         **{key.upper(): f"{value:,}" for key, value in numbers["lines"].items()},

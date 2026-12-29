@@ -115,6 +115,15 @@ layouts. A trial that goes back needs {BACK_ERASES} and {BACK_PROGRAMS}. The mar
 
 {COST_NOTES}
 
+## On a RISC-V core
+
+`make core` does the search of the {CORE_CASES} cases with images of one sector again, with the library
+as machine code on a RISC-V core in RTL simulation. [rtl/README.md](../rtl/README.md) says how. In each
+case the core reads, erases and programs the same in the same order, and the states, the runs, the cuts
+and the verdicts are the same. The power comes on {CORE_POWER_ONS} times, and the core works for
+{CORE_CYCLES} clock cycles. The workflow repeats this on each push for the smallest sectors of each
+layout.
+
 ## Size on two instruction sets
 
 Bytes of code for a boot, for a trial with the confirmation, and of routines that the compiler adds,

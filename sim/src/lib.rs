@@ -7,6 +7,7 @@
 //! - [`case`], [`content`], [`places`]: a layout, a contract, a size, and the flash for them
 //! - [`flash`]: the simulated flash, which checks every access
 //! - [`device`]: the library on this flash
+//! - [`on_core`]: the library as machine code on a RISC-V core, with this flash
 //! - [`torn`]: what a power cut can leave behind
 //! - [`due`]: what must hold
 //! - [`search`], with [`choices`] and [`states`]: all states that power cuts can lead to
@@ -28,6 +29,7 @@ pub mod explore;
 pub mod files;
 pub mod flash;
 pub mod floor;
+pub mod on_core;
 pub mod places;
 pub mod random;
 pub mod replay;

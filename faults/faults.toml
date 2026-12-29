@@ -2010,6 +2010,48 @@ run = "cargo test --quiet --locked --package power-cuts --test broken_layouts"
 says = "an_error_of_the_flash_must_not_be_hidden"
 
 [[check]]
+name = "The driver on the core writes half of each unit"
+sample = false
+file = "rtl/program/src/main.rs"
+old = "set(Register::Data, u32::from_le_bytes(*data));"
+new = "set(Register::Data, u32::from_le_bytes(*data) & 0xffff);"
+run = "python3 tools/core.py --sample"
+says = "THE CORE MAKES A DIFFERENCE"
+
+[[check]]
+name = "The driver on the core reads each unit twice"
+sample = false
+file = "rtl/program/src/main.rs"
+old = "        self.start(1, sector, unit)?;\n"
+new = "        self.start(1, sector, unit)?;\n        self.start(1, sector, unit)?;\n"
+run = "python3 tools/core.py --sample"
+says = "THE CORE MAKES A DIFFERENCE"
+
+[[check]]
+name = "The core goes on after a power cut"
+sample = false
+file = "rtl/bench.cpp"
+old = """
+        if (answer[0] == POWER_FAILS) {
+            on_ = false;
+            return;
+        }
+        registers_[STATUS] = 0;"""
+new = """
+        registers_[STATUS] = answer[0] == POWER_FAILS;"""
+run = "python3 tools/core.py --sample"
+says = "THE CORE MAKES A DIFFERENCE"
+
+[[check]]
+name = "The core cannot divide"
+sample = false
+file = "rtl/build.sh"
+old = "-GENABLE_DIV=1"
+new = "-GENABLE_DIV=0"
+run = "python3 tools/core.py --sample"
+says = "THE CORE MAKES A DIFFERENCE"
+
+[[check]]
 name = "A counterexample says something else"
 file = "counterexamples/L1_C2_image-lost.txt"
 old = "is cut during step 10, program M[1] ZEROS, leaves ONES"

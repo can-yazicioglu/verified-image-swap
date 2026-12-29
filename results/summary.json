@@ -60,7 +60,7 @@
     "in_the_compiled_code": 50,
     "found_by_power_cuts": 36,
     "found_by_other_tests": 14,
-    "in_the_checks": 63
+    "in_the_checks": 67
   },
   "lines": {
     "compiled": 419,
@@ -117,5 +117,10 @@
         "together": 1968
       }
     }
+  },
+  "core": {
+    "cases": 27,
+    "power_ons": 1601974,
+    "clock_cycles": 5000058008
   }
 }

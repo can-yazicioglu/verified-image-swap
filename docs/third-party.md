@@ -1,7 +1,7 @@
 # Third-party software
 
 None of these programs is part of this repository. They are fetched when they are needed, at the
-versions given here, but for Node, which has to be there.
+versions given here, but for Node and Verilator, which have to be there.
 
 | Name | Version | Licence | Used for |
 |---|---|---|---|
@@ -16,8 +16,14 @@ versions given here, but for Node, which has to be there.
 | [unicode-ident](https://crates.io/crates/unicode-ident) | see `Cargo.lock` | (MIT or Apache-2.0) and Unicode-3.0 | as above |
 | [synstructure](https://crates.io/crates/synstructure), [convert_case](https://crates.io/crates/convert_case) | see `Cargo.lock` | MIT | as above |
 
-`make results` uses all of them. `make lines` warns of crates that were yanked. They stand in the
-`Cargo.lock` of Verus, which only `line_count` uses. The compiled library contains none of the crates.
-The web page hands out compiled parts of the standard library of Rust, and beside them the file of
-copyright notices that comes with Rust. The model in `model/` and the scripts in `tools/` use the
-standard library of Python only.
+`make core` also needs a compiler for C++ and two programs for hardware:
+
+| Name | Version | Licence | Used for |
+|---|---|---|---|
+| [PicoRV32](https://github.com/YosysHQ/picorv32) | commit ef203c2b, one file, checked by its SHA-256 | ISC | the core |
+| [Verilator](https://www.veripool.org/verilator/) | 5.020, from Ubuntu 24.04 | LGPL-3.0 or Artistic-2.0 | turns the core into a program |
+
+`make lines` warns of crates that were yanked. They stand in the `Cargo.lock` of Verus, which only
+`line_count` uses. The compiled library contains none of the crates. The web page hands out compiled
+parts of the standard library of Rust, and beside them the file of copyright notices that comes with
+Rust. The model in `model/` and the scripts in `tools/` use the standard library of Python only.

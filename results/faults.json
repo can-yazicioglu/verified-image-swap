@@ -4,7 +4,7 @@
   "in_the_compiled_code": 50,
   "found_by_power_cuts": 36,
   "found_by_other_tests": 14,
-  "in_the_checks": 63,
+  "in_the_checks": 67,
   "faults": [
     {
       "name": "The flag is always erased before the marks, also when it is not set",
@@ -2076,6 +2076,34 @@
       "file": "sim/src/search/real_cuts.rs",
       "check": "cargo test --quiet --locked --package power-cuts --test broken_layouts",
       "says": "an_error_of_the_flash_must_not_be_hidden",
+      "as_expected": true
+    },
+    {
+      "name": "The driver on the core writes half of each unit",
+      "file": "rtl/program/src/main.rs",
+      "check": "python3 tools/core.py --sample",
+      "says": "THE CORE MAKES A DIFFERENCE",
+      "as_expected": true
+    },
+    {
+      "name": "The driver on the core reads each unit twice",
+      "file": "rtl/program/src/main.rs",
+      "check": "python3 tools/core.py --sample",
+      "says": "THE CORE MAKES A DIFFERENCE",
+      "as_expected": true
+    },
+    {
+      "name": "The core goes on after a power cut",
+      "file": "rtl/bench.cpp",
+      "check": "python3 tools/core.py --sample",
+      "says": "THE CORE MAKES A DIFFERENCE",
+      "as_expected": true
+    },
+    {
+      "name": "The core cannot divide",
+      "file": "rtl/build.sh",
+      "check": "python3 tools/core.py --sample",
+      "says": "THE CORE MAKES A DIFFERENCE",
       "as_expected": true
     },
     {

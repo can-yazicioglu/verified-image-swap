@@ -4,7 +4,7 @@
 use power_cuts::explore::{cases, head, json, summary, Outcome};
 use power_cuts::replay::replay;
 use power_cuts::written::WrittenRun;
-use power_cuts::{cost, demo, files, floor};
+use power_cuts::{cost, demo, files, floor, on_core};
 use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::process::ExitCode;
 use std::{env, fs};
@@ -15,6 +15,8 @@ Runs the compiled image swap on a simulated flash and cuts its power.
   power-cuts demo [FILE]             tell how one power cut loses an image
   power-cuts explore [--quick]       try every cut in every case
                      [--json FILE]   and write the results to a file as well
+  power-cuts core [--sample]         do the quick search again with the library on a RISC-V
+                  BENCH PROGRAM      core, see rtl/, and compare each case
   power-cuts replay FILE...          check counterexample files
   power-cuts cost                    count erases and program steps of an update
   power-cuts counterexamples DIR     search the shortest failures and write them
@@ -25,6 +27,8 @@ fn main() -> ExitCode {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let result = match words[..] {
         ["explore", ref options @ ..] => explore(options),
+        ["core", bench, program] => on_core::compare(bench, program, false, say),
+        ["core", "--sample", bench, program] => on_core::compare(bench, program, true, say),
         ["replay", ref names @ ..] if !names.is_empty() => replay_files(names),
         ["demo"] => tell(files::DEMO),
         ["demo", name] => read(name).and_then(|text| tell(&text)),
