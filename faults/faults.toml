@@ -1657,8 +1657,8 @@ says = "is not up to date"
 [[check]]
 name = "A sentence stands a second time where it is not true"
 file = "README.md"
-old = "  complete erase. If a cut hits a request,"
-new = "  complete erase. L2 and L3 hold. If a cut hits a request,"
+old = "  complete erase. Such units"
+new = "  complete erase. L2 and L3 hold. Such units"
 run = "python3 tools/claims.py"
 says = "not often enough in docs/claims.md: L2 and L3 hold."
 
@@ -1681,16 +1681,16 @@ says = "not in docs/claims.md: It has run on 10,000 devices."
 [[check]]
 name = "The address of a link is missing"
 file = "README.md"
-old = "[jffs]: https"
-new = "jffs: https"
+old = "[mcuboot]: https"
+new = "mcuboot: https"
 run = "python3 tools/claims.py"
-says = "has no address or no link for [jffs]"
+says = "has no address or no link for [mcuboot]"
 
 [[check]]
 name = "An empty line cuts a table in two"
 file = "docs/claims.md"
-old = "| Real parts have to be tested"
-new = "\n| Real parts have to be tested"
+old = "| There are no signatures"
+new = "\n| There are no signatures"
 run = "python3 tools/claims.py"
 says = "has a row outside of a table"
 

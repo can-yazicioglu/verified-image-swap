@@ -1717,7 +1717,7 @@
       "name": "The address of a link is missing",
       "file": "README.md",
       "check": "python3 tools/claims.py",
-      "says": "has no address or no link for [jffs]",
+      "says": "has no address or no link for [mcuboot]",
       "as_expected": true
     },
     {

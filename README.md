@@ -18,25 +18,6 @@ the first promise, and at least four leave room for damage elsewhere.
 **[Cut the power yourself](https://can-yazicioglu.github.io/verified-image-swap/)**: a web page runs
 the compiled code on a simulated flash, and you try to lose an image.
 
-Flash is erased in sectors and programmed in much smaller units. Firmware is usually built to run from
-one fixed place in it, slot A. A new image arrives in slot B. To keep the old one as well, an update
-can exchange the two, sector by sector, through a scratch sector, as [MCUboot][mcuboot] can. The
-application asks for this (a request), and the boot loader does it at the next power-on (a boot). Each
-sector takes three copies: A to scratch, B to A, scratch to B. After each copy the boot sets a mark, so
-that the next boot can go on after a power cut. A way to keep the marks is a layout, and what flash
-promises is a contract.
-
-With the two promises and no more (contract C2), the Rust code in this repository survives any finite
-number of cuts, if it keeps its marks in two logs, with a pointer to the one that counts (layout L3).
-To survive means that the device starts again, that no image is lost, that the first boot without a cut
-finishes the swap that was asked for, and that after it nothing moves until the next request. If each
-read of a unit that was cut can show anything (contract C3), [no
-code](docs/proof.md#why-no-code-survives-unsteady-reads) that relies on this flash alone survives every
-number of cuts, whatever it reads, writes and checks. Both are proved, the second one even for a flash
-that is kinder than C3. What lies in between is [left
-open](docs/proof.md#why-no-code-survives-unsteady-reads). Without the second promise a cut could wipe
-the whole flash.
-
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/answer-dark.svg">
@@ -49,65 +30,68 @@ the whole flash.
 </picture>
 </p>
 
-Each tick is a [proof](docs/proof.md#the-statements) in [Verus](https://github.com/verus-lang/verus)
-about the Rust code itself, and each cross is a [run](counterexamples) that can be replayed.
+The rows are three ways to keep the progress (layouts), and the columns are three sets of promises
+(contracts). C2 is the two promises above, C1 adds a third one, and C3 lacks the first. Each tick is a
+[proof](docs/proof.md#the-statements) in [Verus](https://github.com/verus-lang/verus) about the Rust
+code itself, and each cross is a [run](counterexamples) that can be replayed.
 [docs/layouts.md](docs/layouts.md) explains the three layouts and has [the figure in
 words](docs/layouts.md#the-figure-in-words).
 
+## The swap
+
+Firmware usually runs from one fixed place in flash, slot A, and a new image arrives in slot B. To keep
+the old one as well, an update can exchange the two, sector by sector, through a scratch sector, as
+[MCUboot][mcuboot] can. The application asks for this (a request), and the boot loader does it at the
+next power-on (a boot). Here each sector takes three copies: A to scratch, B to A, scratch to B. After
+each copy the boot sets a mark, so that the next boot can go on after a power cut. A way to keep the
+marks is a layout, and what flash promises is a contract.
+
+With layout L3 the Rust code in this repository survives any finite number of cuts under contract C2.
+To survive means that the device starts again, that no image is lost, that the first boot without a cut
+finishes the swap that was asked for, and that after it nothing moves until the next request. Under C3
+[no code](docs/proof.md#why-no-code-survives-unsteady-reads) that relies on this flash alone survives
+every number of cuts, whatever it reads, writes and checks. This is proved even for a flash that is
+kinder than C3. And without the second promise a cut could wipe the whole flash.
+
 ## The three contracts
 
-In all three, an erase turns a sector into ones, and then each unit can be programmed once. A mark
-takes one unit. L1 sets it by writing zeros, and [boot loaders in
-use](docs/layouts.md#l1-one-mark-per-copy-and-a-flag) keep similar marks.
+In all three, an erase turns a sector into ones, and then each write unit in it, the smallest piece
+that can be programmed, can be programmed once.
 
 - **C1, zero again,** adds a third promise: if a unit reads as erased after its programming was cut, it
-  can still be set to zeros. L1 needs this. A boot goes on at the first mark that is not set, and if a
-  cut has hit this one, it gets a second attempt. But several manuals ask for an erase first, or advise
-  it.
-- **C2, one attempt,** is the two promises and no more. With L1 one cut can now lose an image and leave
-  [a mixture of the two](counterexamples/L1_C2_mixture.txt) in slot A, if the second attempt has no
-  effect and the chip does not say so. (No manual that was read describes such a chip.) If the chip
-  refuses it, the device may never start again. [Two small
-  changes](docs/layouts.md#two-small-changes-do-not-save-l1) do not save L1. L2 and L3 hold. They write
-  only to flash that was erased since the last power-on, and keep the old marks until the new ones are
-  complete.
+  can still be set to zeros. L1 needs this for a mark that a cut has hit. But several manuals ask for
+  an erase first, or advise it.
+- **C2, one attempt,** is the two promises and no more. With L1 one cut can now lose an image, if the
+  second attempt at a mark has no effect and the chip does not say so. No manual that was read
+  describes such a chip. L2 and L3 hold. They write only to flash that was erased since the last
+  power-on, and keep the old marks until the new ones are complete.
 - **C3, unsteady reads,** is C2, but what a cut has hit can show something else at each read, until a
-  complete erase. If a cut hits a request, the next boot can find nothing to do, and the one after it
-  can start a swap, although nobody has asked again. By then the application may have half a new image
-  in slot B, and all three layouts then copy this half to slot A ([a
-  test](sim/tests/unsteady_reads.rs)).
-
-Real parts have to [be tested](docs/contracts.md#testing-a-part) before a tick or a cross says anything
-about them. [Power-fail tests of the file system JFFS][jffs] found unstable bits after erases that were
-cut.
+  complete erase. Such units [have been seen](docs/contracts.md#bits-that-read-differently-each-time)
+  in real flash. After a request that was cut, one boot can find nothing to do. If the application then
+  begins to write a new image to slot B, the next boot can start a swap and copy this part of it to
+  slot A ([a test](sim/tests/unsteady_reads.rs)).
 
 ## How it was checked
 
 - **Proofs.** They cover images of any size and content, any finite number of cuts, also during
-  recovery, and any number of updates. The code cannot panic, no sum overflows, and no other sector
-  changes. Nobody has to trust the code or its proof, only [what stands
+  recovery, and any number of updates. Nobody has to trust the code or its proof, only [what stands
   here](docs/proof.md#what-has-to-be-trusted): the tools, the flash and its driver, and
-  [479 lines](docs/results.md#lines) with the model of flash and the statements. The theorems about any
-  code have 166 more.
-- **Power cuts on the compiled code.** On a simulated flash, a search follows what a cut before, during
-  and after every erase and program step of a boot or a request can leave, from every state that
-  earlier cuts and new images can lead to. The images have up to three sectors, and a few kinds of
-  content stand for all that a cut can leave. The largest case has
-  [156,033,293 states](docs/results.md#power-cuts-on-the-compiled-code). Many of them look the same to
-  the library, so 940,702 runs cover them all.
+  [479 lines](docs/results.md#lines) with the model of flash and the statements. The theorems about any code have 166 more.
+- **Power cuts on the compiled code.** On a simulated flash, a search follows what a cut at any moment
+  of a boot or a request can leave, from every state that earlier cuts and new images
+  can lead to. The images have up to three sectors, and a few kinds of content stand for all that a cut
+  can leave. The largest case has
+  [156,033,293 states](docs/results.md#power-cuts-on-the-compiled-code).
 - **A second program.** A model in Python, written from the same
-  [specification](docs/specification.md), shares no code with the first one. The two agree in all 54
-  cases, each with a layout, a contract and a size.
-- **Planted faults** (mutation testing). Of [117 faults](docs/faults.md), put one at a time into code,
-  statements, definitions and one proof, Verus refuses 116. The other one matters only with unsteady
-  reads.
+  [specification](docs/specification.md), shares no code with the first one. The two agree in all 54 cases.
+- **Planted faults.** Of [117 faults](docs/faults.md), put one at a time into code, statements,
+  definitions and one proof, Verus refuses 116. The other one matters only with unsteady reads.
 
 ## Try it
 
 This needs Linux on x86-64 (nothing else was tried), `make`, a C linker, Python 3.11 or newer,
 [rustup](https://rustup.rs), and for the proofs `curl`, `unzip` and glibc 2.38 or newer, as in Ubuntu
-24.04. The first runs fetch about 180 MB (Rust, a few crates and Verus) and take about 1.3 GB on the
-disk, half of it in `~/.rustup`.
+24.04. The first runs fetch about 180 MB and take about 1.4 GB on the disk.
 
 ```sh
 git clone https://github.com/can-yazicioglu/verified-image-swap
@@ -118,45 +102,43 @@ make check
 ```
 
 `make demo` shows [step by step](results/demo.txt) how a cut loses an image. `make verify` checks the
-proofs in about half a minute on two cores, and `make check` runs the tests and both searches in a few
+proofs in less than a minute on two cores, and `make check` runs the tests and both searches in a few
 minutes. To see a proof fail, delete the line `flash.erase(target)?;` in [src/copy.rs](src/copy.rs) and
-run `make verify` again. `git checkout src/copy.rs` brings it back.
+run `make verify` again.
 
 The library is `no_std`, without a heap and without `unsafe`. A boot with L3 takes [1,330 bytes of
-code](docs/results.md#size-on-two-instruction-sets) on a 32-bit RISC-V core, with units of four bytes
-and without the driver. [docs/contracts.md](docs/contracts.md#what-an-integrator-has-to-do) has an
-example and says what the driver, the factory and the application have to make sure of.
+code](docs/results.md#size-on-two-instruction-sets) on a 32-bit RISC-V core, without the driver.
+[docs/contracts.md](docs/contracts.md#what-an-integrator-has-to-do) says how to use it.
 
 ## Limits
 
-- The proofs are about a model of flash. Nothing here ran on hardware, and every cut is simulated. No
-  boot loader in use was checked.
+- The proofs are about a model of flash. Nothing here ran on hardware, and every cut is simulated. Real
+  parts have to [be tested](docs/contracts.md#testing-a-part) before a tick or a cross says anything
+  about them. No boot loader in use was checked.
 - The processor has to [stop in time](docs/contracts.md#the-supply) when the power fails. An attacker
   who only cuts the power, at moments of their choice, is covered as long as the flash keeps its
   promises for such cuts. Other faults and [wear](docs/contracts.md#wear) are left out.
-- There are no signatures, no choice between images, no automatic way back to the old image, and no
-  swap without a scratch sector.
+- There are no signatures, no choice between images, no sectors of different sizes, and no swap without
+  a scratch sector.
 - What lies between C2 and C3 is [left open](docs/proof.md#why-no-code-survives-unsteady-reads), for
   example C3 with a checksum that finds all garbage.
-- All sectors have the same size. With L1 the marks for all sectors of an image must fit into [one
-  sector](docs/contracts.md#sizes).
 
 ## Related work
 
 This project compares sets of promises: for each of them and each layout a swap is proved, or a run
 breaks it. What a disk must promise was [written down in 1979][disk]. For flash, the Rust interface
-[`NorFlash`][nor] says that a write that was cut leaves the rest of the page unchanged, and the store
-of [Wasefire][store] and the proof of [Flashix][flashix] make assumptions close to both promises. The
-[tests of embassy-boot][embassy] run its swap on 19 models of flash and RRAM, cut the power, and count
-the known ways to fail. [tardigrade][tardigrade] cuts the power of boot loaders in an emulator, also
-while they recover.
+[`NorFlash`][nor], the store of [Wasefire][store] and the proof of [Flashix][flashix] make assumptions
+of this kind. The [tests of embassy-boot][embassy] run its swap on 19 models of flash and RRAM, cut the
+power, and count the known ways to fail. [tardigrade][tardigrade] cuts the power of boot loaders in an
+emulator, also while they recover.
 
 Crash safety has been proved for storage on disks ([FSCQ][fscq], [VeriBetrKV][veri]) and in flash
 ([Flashix][flashix], [SCFTL][scftl]), for [transactions][cards] and [C code][tears] on smart cards, and
 in Verus ([PoWER][power]). The wallet [PQ1][pq1] has a Verus model of counters in flash, and a [check
 in TLA+][tla] that weaker promises break them. Proofs about boot loaders cover, for example, [the
 erasure of secrets][secrets], [the choice of a slot][riot] and, with [atomic writes][atomic], [an
-update][rocq]. See [docs/sources.md](docs/sources.md) for all sources.
+update with a way back and a lowest version][rocq]. See [docs/sources.md](docs/sources.md) for all
+sources.
 
 ## Folders
 
@@ -165,8 +147,8 @@ update][rocq]. See [docs/sources.md](docs/sources.md) for all sources.
 - [`sim/`](sim), [`counterexamples/`](counterexamples): Power cuts on the compiled library, and runs in
   which something goes wrong
 - [`model/`](model): The same search in Python
-- [`firmware/`](firmware): The library built for two instruction sets
-- [`page/`](page): The web page, built with `make page` (needs Node)
+- [`firmware/`](firmware), [`page/`](page): The library built for two instruction sets, and the web
+  page
 - [`faults/`](faults), [`tools/`](tools), [`results/`](results): Planted faults, scripts, and all
   numbers
 - [`docs/`](docs): The [layouts](docs/layouts.md), the [contracts](docs/contracts.md), the
@@ -179,7 +161,6 @@ update][rocq]. See [docs/sources.md](docs/sources.md) for all sources.
 [MIT](LICENSE), by Can Yazıcıoğlu. To cite this work, use [CITATION.cff](CITATION.cff).
 
 [mcuboot]: https://github.com/mcu-tools/mcuboot/blob/v2.5.0/docs/design.md
-[jffs]: https://www.kernel.org/doc/ols/2001/jffs2.pdf
 [disk]: https://bwlampson.site/21-CrashRecovery/WebPage.html
 [nor]: https://github.com/rust-embedded-community/embedded-storage/blob/9ef12764fcf8f60edbc88920bbe7fb76b466e9ee/embedded-storage/src/nor_flash.rs
 [store]: https://github.com/google/wasefire/blob/b26a69664ded0873a89a749ea711c2cd440469f5/crates/store/src/lib.rs
