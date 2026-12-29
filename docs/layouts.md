@@ -20,11 +20,12 @@ MCUboot has others without one, and says that its swap through a scratch sector 
 L3 (two logs and a pointer), if units have at least four bytes and the flash has three sectors to spare
 for the marks. It holds with the two promises of the [README](../README.md), and it needs far fewer
 erases than L2 if a log has room for many marks. L2 (three records in turn) is for flash in which a cut
-in a program step can harm the whole sector. L1 (marks and a flag) saves one sector, but it needs a
-third promise, which makes contract C1. The price of all three is space: the marks take whole sectors,
-and on a part with sectors of 128 KB, such as the STM32H743 (row 3), three of them are 384 KB. If the
-reads of a part are not steady, none of the three will do in its flash. Then the marks of this library
-have to lie in [another memory](contracts.md#the-three-contracts).
+in a program step can harm the whole sector, or has to be followed by an erase as on the [STM32U5 after
+a reset](contracts.md#the-driver). L1 (marks and a flag) saves one sector, but it needs a third
+promise, which makes contract C1. The price of all three is space: the marks take whole sectors, and on
+a part with sectors of 128 KB, such as the STM32H743 (row 3), three of them are 384 KB. If the reads of
+a part are not steady, none of the three will do in its flash. Then the marks of this library have to
+lie in [another memory](contracts.md#the-three-contracts).
 
 ## L1, one mark per copy and a flag
 
@@ -158,7 +159,8 @@ gives up, and changes nothing in a boot when nothing is due, not even after a re
 such code more marks, a vote among copies or a checksum make no difference, because the flash shows
 first the one state and then the other as a whole. It does not take many loose bits for that. In these
 three layouts a single one is enough, whichever it is of the bits that the last step of a request
-changes. A test tries each of them.
+changes, if the others read as before this step (L1, and L3 if it erases the pointer) or as after it
+(L2, and L3 if it programs the pointer). A test tries each of them.
 
 Code whose boots write every time can stand more cuts in a row. For example, L3 loses an image after
 two cuts instead of one if each boot writes to its logs ([a test](../model/test_model.py) of the
@@ -168,6 +170,87 @@ With the three layouts it is more than an unwanted swap. They do not look at the
 application has begun to write another image to slot B in the meantime, slot A gets what there is of
 it. A test plays this on the compiled library, and it does not have to know the layouts
 ([`sim/tests/unsteady_reads.rs`](../sim/tests/unsteady_reads.rs)).
+
+## A swap that has to be confirmed
+
+`Trial` in [`src/trial.rs`](../src/trial.rs) is L3 for a new image that is not trusted yet. The logs
+count to `6n` instead of `3n`. The first `3n` copies exchange the images, and the other `3n` exchange
+them again. A boot stops in the middle, and the new image can run.
+
+```
+copies   0 ............ 3n ............ 6n
+         the exchange   |  the way back
+                        the new image can run, once
+```
+
+From this moment on the way back is due. The device does not have to notice that something is wrong: if
+the new image hangs and is reset, or if the power fails, the next boot goes on with the copies that are
+due, and the old image is back. The new image prevents this with `confirm`. It opens the other log with
+the base `6n`, which says that nothing is left to do. If the confirmation is cut, the pointer decides,
+as with every other log: the image is still on trial, or it stays for good.
+
+- Holds under C1 and C2, for the same reason as L3.
+- Costs two erases of a mark sector for the confirmation. A way back costs as much as a boot that
+  exchanges the images.
+- A cut right after the last mark of the exchange uses the trial up. The next boot goes back without
+  having started the new image, and the application can ask again.
+
+To keep the marks for the way back behind those of the exchange is not new. embassy-boot does the same
+(row 42 of [sources.md](sources.md)).
+
+## The lowest version that may run
+
+`Floor` in [`src/floor.rs`](../src/floor.rs) keeps one number that never goes down. It stands where L3
+has the base of a log, in three sectors of its own, and no marks follow it. A higher number goes into
+the log that does not count, and only when it is complete the pointer turns.
+
+- Holds under C1 and C2, for the same reason as L3. Under C3 one cut is enough to make the number go
+  down.
+- Costs two erases each time the number is raised.
+
+Together with `Trial` the boot loader uses it like this, at every power-on:
+
+1. It calls `boot`. If that returns `OnTrial`, the new image is in slot A, and the old one waits in
+   slot B. Otherwise there is no trial, and the image in slot A is kept.
+2. It raises the number to the version of the image that is kept. On trial this is the old one in slot
+   B. If this one does not pass its check any more, the number stays as it is.
+3. It asks `allows` about the version of the image in slot A. If the answer is yes, it starts the
+   image. If not, it restarts the device. As long as nothing else writes to the slots and the marks,
+   this happens only on trial, and the next boot brings the old image back.
+
+Two theorems in [`src/trial_theorems.rs`](../src/trial_theorems.rs) are about a boot loader that does
+this:
+
+- **It locks nobody out** (`any_updates`). In any life of a device the image that is kept always
+  starts. An image on trial starts too, unless it is older. No image starts that is older than one that
+  was kept before, also if that one had only just confirmed itself. In this life an image can confirm
+  itself, write the next one and ask for a trial of it, all in one run. The versions can be any numbers
+  below 4,294,967,295. An erased sector reads as this one, so it is no version, and an image that has
+  it never starts.
+- **No older image starts** than one that has started before without a trial (`whatever_is_written`).
+  This holds whatever else is written to the flash between the power-ons, also to the slots and to the
+  marks. Only the three sectors of the number must stay as the boot loader has left them.
+
+So the number is worth as much as the protection of its sectors. An application that can write there
+can lower it. And a version says something only if the boot loader has checked the image first, for
+example with a signature that covers the version.
+
+Other ways to use the number go wrong. The small model in [`model/updates.py`](../model/updates.py)
+goes through these ([results.md](results.md#the-lowest-version-that-may-run)), and a test plays them on
+the compiled code:
+
+- If the boot loader raises the number to the version of a new image that is still on trial, the old
+  one must not run any more when it comes back. The device is left with nothing that may start. The
+  same happens if the new image raises the number itself, then confirms itself, and one cut hits
+  between the two.
+- If the boot loader raises the number only when nothing is on trial, it can stay behind for good. A
+  device that restarts only for updates starts each time with a trial. Then an old image can come back.
+- If it starts every image, whatever `allows` answers, an older one runs without any cut.
+
+That such a number may not lock out an image that can still come back is a known rule. Android Verified
+Boot says that it should be the largest one with which all bootable slots still boot (row 70 of
+[sources.md](sources.md#practice)). Bergeron and Gorna have proved trials with a counter in Rocq, for
+writes that are atomic and without copies, and also that the other order is wrong (row 25).
 
 ## What they cost
 
@@ -219,5 +302,5 @@ cut breaks L1 under C2, with images of one sector:
    is done. Slot A holds the new image and slot B the old one. The second mark still reads as erased.
 3. So the boot after that repeats the second copy, from slot B to slot A, and the new image is gone.
 
-The last line of the figure says 406 lines of code, 479 to trust, 2,232 of proof, 25 seconds to verify,
+The last line of the figure says 419 lines of code, 479 to trust, 2,828 of proof, 37 seconds to verify,
 and 156,033,293 states in one case. [results.md](results.md) explains these numbers.

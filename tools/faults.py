@@ -2,7 +2,9 @@
 """Plants the faults of `faults/faults.toml` one by one in a copy and sees which checks notice.
 
     tools/faults.py                 all faults
-    tools/faults.py --sample        about one for each layer, and all in the checks themselves
+    tools/faults.py --sample        about one for each layer, and most of those in the checks
+    tools/faults.py --kind code     only those in code, statements and definitions
+    tools/faults.py --kind checks   only those in the checks
     tools/faults.py --only WORDS    the faults whose name contains these words
     tools/faults.py --write         all faults, and writes results/faults.json
 
@@ -27,6 +29,8 @@ FAILURES = {
     "forbidden_step": "a forbidden step",
     "wrong_order": "images in the wrong order",
     "image_lost": "a lost image",
+    "goes_down": "a lower version than before",
+    "too_high": "a version that is too high",
 }
 
 
@@ -54,8 +58,8 @@ def plant(fault: dict) -> None:
 
 def proof(verus: str) -> tuple[str, str]:
     """Whether Verus refuses the copy, and in which functions."""
-    command = [verus, "--crate-type", "lib", "--no-cheating", "--triggers-mode", "silent"]
-    command += ["--output-json", "--time-expanded", "src/lib.rs"]
+    command = [verus, "--crate-type", "lib", "--no-cheating", "--no-external-by-default"]
+    command += ["--triggers-mode", "silent", "--output-json", "--time-expanded", "src/lib.rs"]
     run = subprocess.run(command, cwd=COPY, capture_output=True, text=True)
     if "not allowed with `--no-cheating`" in run.stderr:
         return "refused", "the assumption itself"
@@ -93,7 +97,9 @@ def cuts() -> dict[str, dict]:
     run = subprocess.run(command, cwd=COPY, capture_output=True, text=True, timeout=900)
     if not found.exists():
         sys.exit(f"The search ended without a result:\n{run.stdout}\n{run.stderr}")
-    cases = json.loads(found.read_text())["cases"]
+    results = json.loads(found.read_text())
+    floor = {"layout": "Floor", "other_failure": None}
+    cases = results["cases"] + [floor | case for case in results["lowest_version"]]
     return {f"{c['layout']} under {c['contract']}, {c['U']} units": c for c in cases}
 
 
@@ -107,7 +113,7 @@ def difference(with_fault: dict[str, dict], without: dict[str, dict]) -> tuple[s
         where = name.split(",")[0]
         if case["verdict"] == "holds":
             return "found", f"{where} seems to hold"
-        numbers = [(case[key], words) for key, words in FAILURES.items() if case[key] is not None]
+        numbers = [(case[key], words) for key, words in FAILURES.items() if case.get(key) is not None]
         if not has_changed or not numbers:
             return "found", f"{where}: {case['other_failure']}"
         number, words = min(numbers)
@@ -201,17 +207,23 @@ def write(faults: list[dict], checks: list[dict]) -> None:
 
 def main() -> None:
     options = argparse.ArgumentParser()
+    options.add_argument("--kind", choices=("code", "checks"))
     options.add_argument("--only", default="")
     options.add_argument("--sample", action="store_true")
     options.add_argument("--write", action="store_true")
     chosen = options.parse_args()
-    if chosen.write and (chosen.only or chosen.sample):
+    if chosen.write and (chosen.kind or chosen.only or chosen.sample):
         sys.exit("--write needs all faults")
     needs_git()
     planted = tomllib.loads((ROOT / "faults" / "faults.toml").read_text())
     faults = [f for f in planted["fault"] if f.get("sample", not chosen.sample)]
     faults = [fault for fault in faults if chosen.only in fault["name"]]
     checks = [fault for fault in planted["check"] if chosen.only in fault["name"]]
+    checks = [fault for fault in checks if fault.get("sample", True) or not chosen.sample]
+    if chosen.kind == "code":
+        checks = []
+    if chosen.kind == "checks":
+        faults = []
     get = [ROOT / "tools" / "get-verus.sh"]
     verus = os.environ.get("VERUS") or subprocess.check_output(get, text=True).strip()
     ENVIRONMENT["VERUS"] = verus

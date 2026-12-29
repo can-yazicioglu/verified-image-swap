@@ -167,7 +167,7 @@ def draw(colours: dict[str, str]) -> str:
         (0, f"{lines['compiled']:,}", "lines of code"),
         (146, f"{lines['trusted']:,}", "to trust"),
         (242, f"{lines['statements_and_proofs']:,}", "of proof"),
-        (342, "25 s", "to verify"),
+        (342, "37 s", "to verify"),
         (WIDTH, f"{found['most_states']:,}", "states in one case"),
     ]
     y = numbers(d, y + 8, tiles)

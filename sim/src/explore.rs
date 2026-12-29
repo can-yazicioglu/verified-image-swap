@@ -1,7 +1,8 @@
 //! The table of results: all cases, what the search has found in each, and the same as JSON.
 use crate::case::{Case, Contract, Layout};
-use crate::device::library;
+use crate::device::{library, Program};
 use crate::due::Failure;
+use crate::floor;
 use crate::places::Places;
 use crate::search::{Findings, Search, Work};
 use crate::written::WrittenRun;
@@ -30,9 +31,15 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// The search with the library that is compiled for this computer.
     pub fn of(case: Case) -> Outcome {
+        Outcome::with(case, library)
+    }
+
+    /// The same search with the program that this function gives for the places.
+    pub fn with<'a>(case: Case, program: impl FnOnce(&Places) -> Box<dyn Program + 'a>) -> Outcome {
         let places = Places::new(case);
-        let program = library(&places);
+        let program = program(&places);
         let mut search = Search::new(&places, &*program);
         let findings = search.run();
         let work = search.work();
@@ -53,6 +60,11 @@ impl Outcome {
 
     pub fn is_as_expected(&self) -> bool {
         self.findings.holds() == self.case.should_hold() && !self.findings.has_misbehaved()
+    }
+
+    /// Whether both searches have found the same and have needed the same runs for it.
+    pub fn is_same_as(&self, other: &Outcome) -> bool {
+        (&self.case, &self.findings, &self.work) == (&other.case, &other.findings, &other.work)
     }
 
     fn verdict(&self) -> &'static str {
@@ -173,14 +185,14 @@ pub fn head() -> String {
 fn columns(name: &str, sizes: [&str; 4], verdict: &str, cuts: [&str; 3]) -> String {
     let [n, units, states, tried] = sizes;
     let [step, order, lost] = cuts;
-    let sizes = format!("{n:>3}{units:>4}{states:>14}{tried:>20}");
+    let sizes = format!("{n:>2}{units:>4}{states:>13}{tried:>19}");
     let cuts = format!("{step:>6}{order:>6}{lost:>6}");
-    format!("{name:<11}{sizes}  {verdict:<7}{cuts}")
+    format!("{name:<14}{sizes}  {verdict:<7}{cuts}")
 }
 
 /// What stands below the rows: the verdicts of all sizes together.
 pub fn summary(outcomes: &[Outcome]) -> String {
-    let mut text = format!("\n  {:>10}{:>10}{:>10}\n", "C1", "C2", "C3");
+    let mut text = format!("\n{:5}{:>10}{:>10}{:>10}\n", "", "C1", "C2", "C3");
     for layout in Layout::ALL {
         let verdicts = Contract::ALL.map(|contract| {
             let mut sizes = outcomes
@@ -192,7 +204,8 @@ pub fn summary(outcomes: &[Outcome]) -> String {
             }
         });
         let [c1, c2, c3] = verdicts;
-        text.push_str(&format!("{layout:?}{c1:>10}{c2:>10}{c3:>10}\n"));
+        let name = format!("{layout:?}");
+        text.push_str(&format!("{name:5}{c1:>10}{c2:>10}{c3:>10}\n"));
     }
     match outcomes
         .iter()
@@ -218,12 +231,33 @@ pub fn summary(outcomes: &[Outcome]) -> String {
 }
 
 /// All outcomes as JSON, one case per line.
-pub fn json(outcomes: &[Outcome]) -> String {
-    let cases: Vec<String> = outcomes
-        .iter()
-        .map(|o| format!("    {}", o.json()))
-        .collect();
-    format!("{{\n  \"cases\": [\n{}\n  ]\n}}\n", cases.join(",\n"))
+pub fn json(outcomes: &[Outcome], versions: &[floor::Findings]) -> String {
+    let list = |name: &str, lines: Vec<String>| {
+        let lines: Vec<String> = lines.iter().map(|line| format!("    {line}")).collect();
+        format!("  \"{name}\": [\n{}\n  ]", lines.join(",\n"))
+    };
+    let number = |number: Option<u64>| number.map_or("null".to_string(), |n| n.to_string());
+    let version = |found: &floor::Findings| {
+        let (states, cuts) = found.counted.unzip();
+        let numbers = [
+            ("power_on_states", states),
+            ("cuts", cuts),
+            ("goes_down", found.goes_down.map(u64::from)),
+            ("too_high", found.too_high.map(u64::from)),
+        ];
+        let numbers = numbers.map(|(key, value)| format!("\"{key}\": {}", number(value)));
+        let (contract, units, verdict) = (found.contract, found.units, found.verdict());
+        let size = format!("\"contract\": \"{contract:?}\", \"U\": {units}");
+        format!(
+            "{{{size}, \"verdict\": \"{verdict}\", {}}}",
+            numbers.join(", ")
+        )
+    };
+    let lists = [
+        list("cases", outcomes.iter().map(Outcome::json).collect()),
+        list("lowest_version", versions.iter().map(version).collect()),
+    ];
+    format!("{{\n{}\n}}\n", lists.join(",\n"))
 }
 
 /// A number with commas, or a dash.

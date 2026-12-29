@@ -78,6 +78,17 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
         }
     }
 
+    /// No part of the two images is in a sector with a unit that was cut.
+    pub open spec fn images_are_whole(&self, m: Memory<W>) -> bool {
+        self.slots.homes_are_whole(
+            m,
+            match self.marks.job(m) {
+                Some(k) => k,
+                None => 0,
+            },
+        )
+    }
+
     pub open spec fn elsewhere(&self, m: Memory<W>) -> Seq<Option<Sector<W>>> {
         Seq::new(
             m.len(),
@@ -125,6 +136,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             self.elsewhere(after) == self.elsewhere(before),
             self.slots.image_a(after, k) == self.slots.image_a(before, k),
             self.slots.image_b(after, k) == self.slots.image_b(before, k),
+            self.slots.homes_are_whole(after, k) == self.slots.homes_are_whole(before, k),
     {
         self.slots.homes_are_enough(before, after, k);
         assert(self.elsewhere(after) =~= self.elsewhere(before));
@@ -145,6 +157,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
                 self.marks.in_hand(pen, before) == #[trigger] self.marks.in_hand(pen, after),
             self.slots.image_a(after, k) == self.slots.image_a(before, k),
             self.slots.image_b(after, k) == self.slots.image_b(before, k),
+            self.slots.homes_are_whole(after, k) == self.slots.homes_are_whole(before, k),
     {
         assert(self.slots.owns(self.slots.target(k)));
         self.marks.in_range(before);
@@ -232,6 +245,10 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             in_place(old(flash)@, final(flash)@, self.slots.a, self.slots.b, self.slots.len),
             self.elsewhere(final(flash)@) == self.elsewhere(old(flash)@),
             r is Ok ==> self.recoverable(final(flash)@) && !self.meaning(final(flash)@).due,
+            self.slots.homes_are_whole(final(flash)@, 0) == self.slots.homes_are_whole(
+                old(flash)@,
+                0,
+            ),
     {
         let formatted = self.marks.format(flash);
         proof {
@@ -262,6 +279,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
             !self.meaning(old(flash)@).due && self.meaning(final(flash)@).due ==> self.progress(
                 final(flash)@,
             ) == 0,
+            self.images_are_whole(old(flash)@) ==> self.images_are_whole(final(flash)@),
     {
         if self.marks.load(flash)?.is_some() {
             return Ok(());
@@ -307,6 +325,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
                 &&& final(flash).run().erases <= old(flash).run().erases + self.marks.resume_cost()
                     + self.price(steps) + lost
             }),
+            self.images_are_whole(old(flash)@) ==> self.images_are_whole(final(flash)@),
     {
         proof {
             self.marks.in_range(flash@);
@@ -335,6 +354,7 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
                 before == self.meaning(old(flash)@),
                 before.due,
                 before == self.meaning(flash@),
+                self.images_are_whole(old(flash)@) ==> self.images_are_whole(flash@),
                 flash.run().erases <= old(flash).run().erases + self.marks.resume_cost()
                     + self.price(done - start),
             decreases self.slots.steps() - done,
@@ -345,6 +365,11 @@ impl<const W: usize, M: Marks<W>> Swap<W, M> {
                 assert(self.slots.owns(source as int));
                 assert(self.slots.owns(target as int));
                 self.prices_add_up(step - start, 1);
+                self.slots.a_step_reads_a_home(flash@, step);
+                // No copy reads a unit that was cut.
+                assert(self.images_are_whole(old(flash)@) ==> crate::slots::whole(
+                    flash@[source as int],
+                ));
             }
             let ghost m = flash@;
             let copied = copy_sector(flash, source, target, self.units);

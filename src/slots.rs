@@ -22,6 +22,13 @@ pub struct Slots {
     pub len: u32,
 }
 
+/// No unit of this sector was cut.
+pub open spec fn whole<const W: usize>(sector: Sector<W>) -> bool {
+    forall|u: int|
+        0 <= u < sector.len() ==> !((#[trigger] sector[u]).past is CutInProgram) && !(
+        sector[u].past is CutInErase)
+}
+
 impl Slots {
     pub open spec fn steps(self) -> int {
         3 * self.len
@@ -77,6 +84,14 @@ impl Slots {
     /// The image that was in slot B at the start, put together after `k` steps.
     pub open spec fn image_b<const W: usize>(self, m: Memory<W>, k: int) -> Seq<Seq<[u8; W]>> {
         Seq::new(self.len as nat, |i: int| content(m[self.home_b(k, i)]))
+    }
+
+    /// After `k` steps no part of an image is in a sector with a unit that was cut.
+    pub open spec fn homes_are_whole<const W: usize>(self, m: Memory<W>, k: int) -> bool {
+        forall|i: int|
+            #![trigger self.home_a(k, i)]
+            #![trigger self.home_b(k, i)]
+            0 <= i < self.len ==> whole(m[self.home_a(k, i)]) && whole(m[self.home_b(k, i)])
     }
 
     pub open spec fn owns(self, s: int) -> bool {
@@ -144,6 +159,7 @@ impl Slots {
         ensures
             self.image_a(after, k) == self.image_a(before, k),
             self.image_b(after, k) == self.image_b(before, k),
+            self.homes_are_whole(after, k) == self.homes_are_whole(before, k),
     {
         assert forall|i: int| 0 <= i < self.len implies #[trigger] after[self.home_a(k, i)]
             == before[self.home_a(k, i)] by {
@@ -157,6 +173,18 @@ impl Slots {
         assert(self.image_b(after, k) =~= self.image_b(before, k));
     }
 
+    /// Step `k` reads a home.
+    pub proof fn a_step_reads_a_home<const W: usize>(self, m: Memory<W>, k: int)
+        requires
+            0 <= k < self.steps(),
+        ensures
+            self.homes_are_whole(m, k) ==> whole(m[self.source(k)]),
+    {
+        if self.homes_are_whole(m, k) {
+            assert(whole(m[self.home_a(k, k / 3)]) && whole(m[self.home_b(k, k / 3)]));
+        }
+    }
+
     /// Once the copy is complete, the home can move from the source to the target.
     pub proof fn homes_move<const W: usize>(self, m: Memory<W>, k: int)
         requires
@@ -166,6 +194,10 @@ impl Slots {
         ensures
             self.image_a(m, k + 1) == self.image_a(m, k),
             self.image_b(m, k + 1) == self.image_b(m, k),
+            whole(m[self.target(k)]) && self.homes_are_whole(m, k) ==> self.homes_are_whole(
+                m,
+                k + 1,
+            ),
     {
         assert forall|i: int| 0 <= i < self.len implies content(m[#[trigger] self.home_a(k + 1, i)])
             == content(m[self.home_a(k, i)]) by {
@@ -192,11 +224,33 @@ impl Slots {
             self.image_b(m, 0) == image(m, self.b, self.len),
             self.image_a(m, self.steps()) == image(m, self.b, self.len),
             self.image_b(m, self.steps()) == image(m, self.a, self.len),
+            self.homes_are_whole(m, self.steps()) == self.homes_are_whole(m, 0),
     {
         assert(self.image_a(m, 0) =~= image(m, self.a, self.len));
         assert(self.image_b(m, 0) =~= image(m, self.b, self.len));
         assert(self.image_a(m, self.steps()) =~= image(m, self.b, self.len));
         assert(self.image_b(m, self.steps()) =~= image(m, self.a, self.len));
+        let n = self.steps();
+        if self.homes_are_whole(m, 0) {
+            assert forall|i: int|
+                #![trigger self.home_a(n, i)]
+                #![trigger self.home_b(n, i)]
+                0 <= i < self.len implies whole(m[self.home_a(n, i)]) && whole(
+                m[self.home_b(n, i)],
+            ) by {
+                assert(whole(m[self.home_a(0, i)]) && whole(m[self.home_b(0, i)]));
+            }
+        }
+        if self.homes_are_whole(m, n) {
+            assert forall|i: int|
+                #![trigger self.home_a(0, i)]
+                #![trigger self.home_b(0, i)]
+                0 <= i < self.len implies whole(m[self.home_a(0, i)]) && whole(
+                m[self.home_b(0, i)],
+            ) by {
+                assert(whole(m[self.home_a(n, i)]) && whole(m[self.home_b(n, i)]));
+            }
+        }
     }
 }
 

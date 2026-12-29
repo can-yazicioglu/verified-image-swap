@@ -9,9 +9,10 @@ from typing import Any, NamedTuple
 
 from .calls import Calls
 from .flash import CONTRACTS, SHAKY, Contract, filled
-from .graph import EVERY_KIND, FORBIDDEN, LOST, ORDER, POWER_ON, Cell, Event, Failure, Node
+from .graph import CALLS, EVERY_KIND, FORBIDDEN, LOST, ORDER, POWER_ON, Cell, Event, Failure, Node
 from .layouts import Swap
 from .sectors import Group, State, put
+from .trial import cell_of
 
 
 class Case(NamedTuple):
@@ -34,7 +35,7 @@ class Case(NamedTuple):
 
 def examine(swap: Swap, contract: Contract) -> Case:
     """Search the whole graph, and measure how a broken case fails."""
-    cell = Cell(swap, contract)
+    cell = cell_of(swap)(swap, contract)
     failure, _, nodes = explore(cell, EVERY_KIND)
     size = swap.name, contract.name, swap.n, swap.units
     if failure is None:
@@ -47,7 +48,8 @@ def fewest_cuts(swap: Swap, contract: Contract, kind: str) -> int | None:
     """The smallest number of cuts until this kind of failure, or None."""
     if kind == FORBIDDEN and not writes_twice(swap):
         return None
-    failure, cuts, _ = explore(Cell(swap, contract, kind != FORBIDDEN), frozenset({kind}))
+    cell = cell_of(swap)(swap, contract, kind != FORBIDDEN)
+    failure, cuts, _ = explore(cell, frozenset({kind}))
     return cuts if failure else None
 
 
@@ -132,7 +134,7 @@ def writes_twice(swap: Swap) -> bool:
     unknown = cell.table.number(filled(SHAKY, swap.units))
     calls = cell.book.calls((unknown,) * len(cell.cuts.marks))
     assert isinstance(calls, Calls), "there are no groups under C3"
-    for course in calls.boot + calls.ask:
+    for course in calls.boot + calls.ask + calls.confirm:
         fresh: set[tuple[int, int]] = set()
         code = course.first
         while code >= 0:
@@ -167,7 +169,7 @@ def shortest_run(swap: Swap, contract: Contract, kind: str) -> Run | None:
     if most_cuts is None:
         return None
     # A written run needs real contents, so torn marks are not grouped here.
-    cell = Cell(swap, contract, carry_on=kind != FORBIDDEN, grouped=False)
+    cell = cell_of(swap)(swap, contract, carry_on=kind != FORBIDDEN, grouped=False)
     numbers = count()
     waiting: list[tuple[Any, ...]] = [((0, 0, 0), 0, next(numbers), cell.start(), None, None)]
     origin: dict[Node, tuple[Node | None, Event | None]] = {}
@@ -187,7 +189,7 @@ def shortest_run(swap: Swap, contract: Contract, kind: str) -> Run | None:
             cuts += is_cut
             if event:
                 power_ons += event.kind == "boot"
-                steps += event.kind not in ("boot", "new image", "ask", "returns")
+                steps += event.kind not in (*CALLS, "new image", "returns")
             is_wanted = not isinstance(target, Failure) or target.kind == kind
             if cuts <= most_cuts and is_wanted and target not in origin:
                 new_cost, number = (cuts, power_ons, steps), next(numbers)

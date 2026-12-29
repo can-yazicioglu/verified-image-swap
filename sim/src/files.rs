@@ -10,9 +10,9 @@ use crate::written::{wrap, WrittenRun};
 /// The run that `demo` tells if it gets no file.
 pub const DEMO: &str = include_str!("../../counterexamples/L1_C2_image-lost.txt");
 
-/// One file for each forbidden step and each lost image that can happen in a broken case. L2 and L3
-/// never start a step that is not allowed, not even under C3.
-const FILES: [(Layout, Contract, Failure, &str); 6] = [
+/// One file for each forbidden step and each lost image that can happen in a broken case. L2, L3 and
+/// Trial never start a step that is not allowed, not even under C3.
+const FILES: [(Layout, Contract, Failure, &str); 7] = [
     (
         Layout::L1,
         Contract::C2,
@@ -63,6 +63,15 @@ const FILES: [(Layout, Contract, Failure, &str); 6] = [
          erased. The swap looks unfinished, its last copy is made again, and the new image is \
          gone.",
     ),
+    (
+        Layout::Trial,
+        Contract::C3,
+        Failure::ImageLost,
+        "One power cut hits the last mark of the way back. The next boot reads it as set, so nothing \
+         is due, and the application writes a new image to slot B. One boot later the mark reads as \
+         erased. The way back looks unfinished, its last copy is made again, and the new image is \
+         gone.",
+    ),
 ];
 
 /// Searches the shortest runs again. Gives the name and the content of every file.
@@ -74,6 +83,7 @@ pub fn write_all() -> Vec<(String, WrittenRun)> {
             Layout::L1 => 3,
             Layout::L2 => 1,
             Layout::L3 => 4,
+            Layout::Trial => 7,
         };
         let places = Places::new(Case {
             layout,

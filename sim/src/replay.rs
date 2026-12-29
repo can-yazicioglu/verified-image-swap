@@ -40,7 +40,7 @@ pub fn replay_on(
         return Err(format!("`{line}` stands after the failure"));
     }
     let mut device = Device::new(places, program);
-    let mut due = Due::at_rest(Order::XY);
+    let mut due = Due::at_rest(places.case.layout, Order::XY);
     let mut power_ons = Vec::new();
     let mut lost = None;
     for (number, lines) in (1..).zip(&run.power_ons) {
@@ -52,15 +52,14 @@ pub fn replay_on(
             }
         }
         let mut calls = Vec::new();
-        for call in [Call::Boot, Call::Ask] {
+        let after_boot = |line: &Line| line.call().filter(|call| *call != Call::Boot);
+        let mut next = Some(Call::Boot);
+        while let Some(call) = next {
             let own = rest
                 .iter()
                 .take_while(|line| line.call() == Some(call))
                 .count();
             let (lines, later) = rest.split_at(own);
-            if call == Call::Ask && lines.is_empty() {
-                break;
-            }
             let mut played = play(&mut device, call, lines, due).map_err(at)?;
             due = due_after(places, &played);
             rest = later;
@@ -68,16 +67,15 @@ pub fn replay_on(
             if failure_of(places, &played).is_some() && !is_last {
                 return Err(at("the file goes on after the failure".into()));
             }
-            let goes_on = matches!(played.end, End::Returned(_));
-            if let (Call::Boot, true, [Line::NewImage, later @ ..]) = (call, goes_on, rest) {
-                write_new_image(&mut device);
+            let goes_on = call == Call::Boot && matches!(played.end, End::Returned(_));
+            if let (true, [Line::NewImage, later @ ..]) = (goes_on, rest) {
+                write_new_image(&mut device, due).map_err(at)?;
                 played.new_image = true;
                 rest = later;
             }
+            // At most one other call comes after a boot that returned.
+            next = rest.first().and_then(after_boot).filter(|_| goes_on);
             calls.push(played);
-            if !goes_on {
-                break;
-            }
         }
         if let Some(line) = rest.first() {
             return Err(at(format!("`{line}` does not happen")));
@@ -101,13 +99,17 @@ pub fn sector_of<'u>(places: &Places, memory: &'u [Unit], index: usize) -> &'u [
 }
 
 /// The application writes a new image to slot B. It takes over the name of the old one.
-fn write_new_image(device: &mut Device) {
+fn write_new_image(device: &mut Device, due: Due) -> Result<(), String> {
+    if due.order_at_rest().is_none() {
+        return Err("slot B still holds the image to go back to".into());
+    }
     let places = device.places;
     let order = Order::of(places, |index| sector_of(places, &device.memory, index));
     let order = order.expect("a file ends when an image is lost");
     let units = places.case.units as usize;
     let scratch = &mut device.memory[places.index_of(Sector::T) * units..][..units];
     scratch.copy_from_slice(&order.after_new_image(scratch));
+    Ok(())
 }
 
 /// Runs one call as its lines say, and checks that all of them come true.
@@ -155,11 +157,10 @@ fn due_after(places: &Places, played: &Played) -> Due {
         (Call::Boot, End::Returned(reply)) => {
             let order = Order::of(places, |index| sector_of(places, &played.after, index));
             // If an image is lost, this is the last call.
-            Due::at_rest(order.unwrap_or(due.right_orders(*reply)[0]))
+            due.after_boot(*reply, order.unwrap_or(due.right_orders(*reply)[0]))
         }
-        (Call::Boot, _) => *due,
-        (Call::Ask, End::Returned(reply)) => due.after(*reply),
-        (Call::Ask, _) => due.after_cut(),
+        (_, End::Returned(reply)) => due.after(*call, *reply),
+        _ => due.after_cut(*call),
     }
 }
 

@@ -4,7 +4,7 @@
 //!   an update and a life on it. So the promises do not contradict each other.
 //! - The theorems are said once more in other words, sector by sector, for any device. So
 //!   none of them asks for more than it seems to, or promises less. The same goes for what one boot and
-//!   one request promise on their own.
+//!   one request of a swap promise on their own.
 //! - A power cut can do its worst: whatever content one names, a cut can leave it behind.
 //! - Each erase is counted, also one that is cut.
 //! - No contract allows another second attempt than the one that C1 names.
@@ -17,6 +17,7 @@ use crate::model::*;
 use crate::slots::Slots;
 use crate::swap::{Boot, Swap};
 use crate::theorems::*;
+use crate::trial_theorems::*;
 use vstd::prelude::*;
 
 verus! {
@@ -654,6 +655,54 @@ fn one_boot_of_any_swap<const W: usize, M: Marks<W>, F: Flash<W>>(
     swap.boot(flash)
 }
 
+/// Every unit of both slots has had its program step in full, or none since the last complete erase.
+spec fn no_unit_was_cut<const W: usize>(m: Memory<W>, slots: Slots) -> bool {
+    forall|s: int, u: int|
+        (slots.a <= s < slots.a + slots.len || slots.b <= s < slots.b + slots.len) && 0 <= u
+            < m[s].len() ==> (#[trigger] m[s][u]).past is Erased || m[s][u].past is Programmed
+}
+
+/// The library copies no unit that was cut. If neither image had one when nothing was due, then none has
+/// one after a boot that gets through, however many boots before it were cut.
+fn no_boot_copies_a_unit_that_was_cut<const W: usize, M: Marks<W>, F: Flash<W>>(
+    swap: &Swap<W, M>,
+    flash: &mut F,
+) -> (r: Result<Boot, F::Error>)
+    requires
+        old(flash).run().on,
+        swap.recoverable(old(flash)@),
+        swap.marks.holds_under(old(flash).run().contract),
+    ensures
+        !swap.meaning(old(flash)@).due && no_unit_was_cut(old(flash)@, swap.slots)
+            ==> swap.images_are_whole(old(flash)@),
+        swap.images_are_whole(old(flash)@) ==> swap.images_are_whole(final(flash)@),
+        swap.images_are_whole(old(flash)@) && r is Ok ==> no_unit_was_cut(
+            final(flash)@,
+            swap.slots,
+        ),
+{
+    let r = swap.boot(flash);
+    proof {
+        let Slots { a, b, .. } = swap.slots;
+        assert(swap.marks.job(old(flash)@) is None == !swap.meaning(old(flash)@).due);
+        if swap.images_are_whole(old(flash)@) && r is Ok {
+            assert forall|s: int, u: int|
+                (a <= s < a + swap.slots.len || b <= s < b + swap.slots.len) && 0 <= u
+                    < flash@[s].len() implies (#[trigger] flash@[s][u]).past is Erased
+                || flash@[s][u].past is Programmed by {
+                let i = if a <= s < a + swap.slots.len {
+                    s - a
+                } else {
+                    s - b
+                };
+                assert(crate::slots::whole(flash@[swap.slots.home_a(0, i)]));
+                assert(crate::slots::whole(flash@[swap.slots.home_b(0, i)]));
+            }
+        }
+    }
+    r
+}
+
 /// What a request promises on its own. It moves no image. If a swap is due already, every sector stays
 /// as it was, and otherwise the swap that is due now starts from its first step.
 fn one_request_of_any_swap<const W: usize, M: Marks<W>, F: Flash<W>>(
@@ -699,6 +748,516 @@ proof fn a_new_image_changes_slot_b_only<const W: usize, M: Marks<W>>(
         swap.meaning(after).elsewhere == swap.meaning(before).elsewhere,
 {
     swap.a_new_image_may_come(before, after);
+}
+
+/// One trial on this flash. If the new image does not work, the old one is back at the end. If it works
+/// and there is no cut, it stays.
+pub fn a_trial(contract: Contract, cuts: Vec<(u32, Damage)>, works: bool) -> (r: (Ram<4>, bool))
+    ensures
+        works && cuts@.len() == 0 ==> r.1,
+        r.1 ==> shows(r.0@, [3, 4, 5, 0, 1, 2]),
+        !works ==> shows(r.0@, [0, 1, 2, 3, 4, 5]),
+        r.0@[10][0].data[0] == 10,
+{
+    let mut ram = Ram::numbered(11, 10, contract, cuts);
+    let ghost before = ram@;
+    let ghost layout = Layout::TwoLogs { logs: [7, 8], pointer: 9 };
+    proof {
+        fits_the_test(layout, contract, before);
+    }
+    let confirmed = one_trial(&mut ram, SLOTS, [7, 8], 9, works);
+    proof {
+        if confirmed {
+            images_show(before, ram@, 3);
+        }
+        if !works {
+            images_show(before, ram@, 0);
+        }
+        assert(ram@[10] == before[10]);
+    }
+    (ram, confirmed)
+}
+
+/// What a moment leads to, said with nothing but the images. The one that stands in slot B when a trial
+/// gets through is in slot A next, and the one that ran before is in slot B then. It stays there while the
+/// new one is on trial. An image on trial that has said that it works stays, until it asks for the next
+/// trial. One that has not goes back.
+pub open spec fn tries(now: Moment<4>, next: Moment<4>) -> bool {
+    let (runs, waits) = (image(now.flash, 0, 3), image(now.written, 3, 3));
+    let stay = image(next.flash, 0, 3) == runs && image(next.flash, 3, 3) == waits;
+    let change_places = image(next.flash, 0, 3) == waits && image(next.flash, 3, 3) == runs;
+    &&& stay || change_places
+    &&& !now.is_on_trial ==> now.is_kept
+    &&& now.is_on_trial && now.wish.confirms && now.got_through ==> now.is_kept
+    &&& now.is_kept ==> !now.is_on_trial || now.wish.confirms
+    &&& now.is_kept && !now.wish.asks ==> stay
+    &&& next.is_on_trial ==> now.is_kept && now.wish.asks && change_places
+    &&& now.is_on_trial && !now.wish.confirms ==> change_places && waits == image(now.flash, 3, 3)
+}
+
+/// A life with this flash in which the application may ask for trials and confirm them. A power-on is
+/// missing only if its boot was cut. Without a cut each wish gets through.
+pub fn some_trials(contract: Contract, cuts: Vec<(u32, Damage)>, wishes: [Wish; 4]) -> (r: (
+    Ram<4>,
+    Ghost<Seq<Moment<4>>>,
+))
+    ensures
+        r.1@.len() + cuts@.len() >= 5,
+        shows(r.1@[0].flash, [0, 1, 2, 3, 4, 5]),
+        forall|i: int| 0 < i < r.1@.len() ==> tries(r.1@[i - 1], #[trigger] r.1@[i]),
+        forall|i: int|
+            0 <= i < r.1@.len() && (#[trigger] r.1@[i]).number < 4 ==> r.1@[i].wish
+                == wishes[r.1@[i].number],
+        r.0@ == r.1@.last().flash,
+        cuts@.len() == 0 ==> forall|i: int|
+            0 <= i < r.1@.len() ==> (#[trigger] r.1@[i]).number == i && (i + 1 < r.1@.len()
+                ==> r.1@[i].got_through),
+        forall|i: int| 0 <= i < r.1@.len() ==> (#[trigger] r.1@[i]).runs,
+        cuts@.len() == 0 && wishes[0].asks ==> r.1@[1].is_on_trial && slot_shows(
+            r.1@[1].flash,
+            3,
+            [0, 1, 2],
+        ),
+        cuts@.len() == 0 && wishes[0].asks && !wishes[1].confirms ==> slot_shows(
+            r.1@[2].flash,
+            0,
+            [0, 1, 2],
+        ),
+        // It says that it works, and in the same run it asks for the trial of another image.
+        cuts@.len() == 0 && wishes[0].asks && wishes[1].confirms && wishes[1].asks
+            ==> r.1@[2].is_on_trial && image(r.1@[2].flash, 3, 3) == image(r.1@[1].flash, 0, 3),
+        r.0@[10][0].data[0] == 10,
+{
+    hide(next_boot);
+    let mut ram = Ram::numbered(11, 10, contract, cuts);
+    let ghost before = ram@;
+    let ghost layout = Layout::TwoLogs { logs: [7, 8], pointer: 9 };
+    proof {
+        fits_the_test(layout, contract, before);
+    }
+    let life = any_trials(&mut ram, SLOTS, [7, 8], 9, &wishes);
+    proof {
+        images_show(before, life@[0].flash, 0);
+        assert forall|i: int| 0 < i < life@.len() implies tries(
+            life@[i - 1],
+            #[trigger] life@[i],
+        ) by {
+            one_moment(life@, i, cuts@.len());
+        }
+        assert forall|i: int| 0 <= i < life@.len() implies i <= (#[trigger] life@[i]).number <= i
+            + cuts@.len() && (cuts@.len() == 0 && i + 1 < life@.len() ==> life@[i].got_through) by {
+            one_moment(life@, i, cuts@.len());
+            if i + 1 < life@.len() {
+                one_moment(life@, i + 1, cuts@.len());
+            }
+        }
+        if cuts@.len() == 0 && wishes[0].asks {
+            one_moment(life@, 1, 0);
+            one_moment(life@, 2, 0);
+            image_shows(before, life@[1].flash, 3);
+            if !wishes[1].confirms {
+                image_shows(before, life@[2].flash, 0);
+            }
+        }
+        one_moment(life@, life@.len() - 1, cuts@.len());
+        assert(ram@[10] == before[10]);
+    }
+    (ram, life)
+}
+
+/// What `any_trials` says about one moment after the other, added up.
+#[verifier::rlimit(40)]
+proof fn one_moment(life: Seq<Moment<4>>, i: int, cuts: nat)
+    requires
+        0 <= i < life.len(),
+        life[0].flash.len() >= 6,
+        0 <= life[0].number <= cuts - life[0].cuts_left,
+        forall|j: int| 0 < j < life.len() ==> next_boot(life[j - 1], #[trigger] life[j], SLOTS),
+        forall|j: int| 0 <= j < life.len() ==> is_right(#[trigger] life[j], SLOTS),
+    ensures
+        life[i].flash.len() == life[0].flash.len(),
+        i <= life[i].number <= i + cuts - life[i].cuts_left,
+        i > 0 ==> tries(life[i - 1], life[i]),
+        i > 0 && cuts == 0 ==> life[i - 1].got_through,
+        i > 0 && cuts == 0 && life[i - 1].is_kept && life[i - 1].wish.asks ==> life[i].is_on_trial,
+    decreases i,
+{
+    if i > 0 {
+        one_moment(life, i - 1, cuts);
+        let now = life[i - 1];
+        assert(next_boot(now, life[i], SLOTS));
+        assert(image(now.written, 0, 3) =~= image(now.flash, 0, 3));
+    }
+}
+
+/// A new image runs after this moment if the power does not fail: the image that is kept asks for a trial,
+/// and the one that waits is not older.
+pub open spec fn begins(now: Moment<4>) -> bool {
+    let (runs, waits) = (image(now.flash, 0, 3), image(now.written, 3, 3));
+    now.is_kept && now.wish.asks && version(runs) <= version(waits) < u32::MAX
+}
+
+/// The sectors 0 to 12 of this flash.
+spec fn places() -> Places {
+    Places { slots: SLOTS, logs: [7, 8], pointer: 9, records: [10, 11], record_pointer: 12 }
+}
+
+/// A life with this flash in which no image runs that is older than one that was kept. Without a cut a new
+/// image runs exactly when it should.
+pub fn some_updates(contract: Contract, cuts: Vec<(u32, Damage)>, wishes: [Wish; 4]) -> (r: (
+    Ram<4>,
+    Ghost<Seq<Moment<4>>>,
+))
+    ensures
+        r.1@.len() + cuts@.len() >= 5,
+        shows(r.1@[0].flash, [0, 1, 2, 3, 4, 5]),
+        forall|i: int| 0 < i < r.1@.len() ==> tries(r.1@[i - 1], #[trigger] r.1@[i]),
+        forall|i: int| 0 <= i < r.1@.len() && !(#[trigger] r.1@[i]).is_on_trial ==> r.1@[i].runs,
+        forall|i: int, j: int|
+            0 <= i < j < r.1@.len() && !(#[trigger] r.1@[i]).is_on_trial && (
+            #[trigger] r.1@[j]).runs ==> version(image(r.1@[i].flash, 0, 3)) <= version(
+                image(r.1@[j].flash, 0, 3),
+            ),
+        cuts@.len() == 0 ==> forall|i: int|
+            0 < i < r.1@.len() ==> ((#[trigger] r.1@[i]).is_on_trial && r.1@[i].runs <==> begins(
+                r.1@[i - 1],
+            )),
+        r.0@ == r.1@.last().flash,
+        r.0@[13][0].data[0] == 13,
+{
+    hide(next_boot);
+    hide(version);
+    let mut ram = Ram::numbered(14, 10, contract, cuts);
+    let ghost before = ram@;
+    proof {
+        these_places_fit(before);
+        first_version(before);
+    }
+    let places = Places {
+        slots: SLOTS,
+        logs: [7, 8],
+        pointer: 9,
+        records: [10, 11],
+        record_pointer: 12,
+    };
+    let life = any_updates(&mut ram, places, &wishes);
+    proof {
+        images_show(before, life@[0].flash, 0);
+        assert forall|i: int| 0 < i < life@.len() implies tries(
+            life@[i - 1],
+            #[trigger] life@[i],
+        ) by {
+            one_moment(life@, i, cuts@.len());
+        }
+        if cuts@.len() == 0 {
+            assert forall|i: int| 0 < i < life@.len() implies ((#[trigger] life@[i]).is_on_trial
+                && life@[i].runs <==> begins(life@[i - 1])) by {
+                one_moment(life@, i, 0);
+            }
+        }
+        one_moment(life@, life@.len() - 1, cuts@.len());
+        assert(!places.used().contains(13));
+        assert(ram@[13] == before[13]);
+    }
+    (ram, life)
+}
+
+/// The same flash when all but the lowest version can change at any time.
+pub fn some_starts(contract: Contract, cuts: Vec<(u32, Damage)>, power_ons: u32) -> (r: Ghost<
+    Seq<Start>,
+>)
+    ensures
+        forall|i: int, j: int|
+            0 <= i < j < r@.len() && !(#[trigger] r@[i]).is_on_trial ==> r@[i].version <= (
+            #[trigger] r@[j]).version,
+{
+    let mut ram: Ram<4> = Ram::numbered(14, 10, contract, cuts);
+    proof {
+        these_places_fit(ram@);
+    }
+    let places = Places {
+        slots: SLOTS,
+        logs: [7, 8],
+        pointer: 9,
+        records: [10, 11],
+        record_pointer: 12,
+    };
+    whatever_is_written(&mut ram, places, power_ons)
+}
+
+proof fn these_places_fit(m: Memory<4>)
+    requires
+        m.len() == 14,
+        forall|s: int| 0 <= s < 14 ==> (#[trigger] m[s]).len() == 10,
+    ensures
+        places().fit(m),
+        !places().used().contains(13),
+{
+    let used = places().used();
+    assert forall|i: int| 0 <= i < used.len() implies #[trigger] used[i] == i by {}
+    assert((Layout::TwoLogs { logs: [7, 8], pointer: 9 }).used(SLOTS) =~= used.take(10));
+}
+
+/// The other sectors hold what they held before.
+spec fn no_other_sector_changed<const W: usize>(
+    before: Memory<W>,
+    after: Memory<W>,
+    used: Seq<int>,
+) -> bool {
+    forall|s: int| 0 <= s < before.len() && !used.contains(s) ==> #[trigger] after[s] == before[s]
+}
+
+/// What a moment leads to, sector by sector and for images of any length. Each power-on that is missing
+/// between the two has cost a cut, and so has a confirmation or a request that did not get through.
+spec fn leads_on<const W: usize>(now: Moment<W>, next: Moment<W>, slots: Slots) -> bool {
+    let moved = each_sector_moved(now.written, next.flash, slots);
+    let stayed = each_sector_stayed(now.written, next.flash, slots);
+    let confirms = now.wish.confirms;
+    let cuts = now.cuts_left - next.cuts_left;
+    &&& now.number < next.number <= now.number + 1 + cuts
+    &&& now.got_through || next.number <= now.number + cuts
+    &&& now.is_kept ==> !now.is_on_trial || confirms
+    &&& !now.is_kept ==> now.is_on_trial && now.written == now.flash && !(confirms
+        && now.got_through)
+    &&& match (now.is_kept, now.wish.asks) {
+        (true, true) => moved && next.is_on_trial || stayed && !next.is_on_trial && cuts > 0,
+        (true, false) => stayed && !next.is_on_trial,
+        (false, _) => (moved || confirms && stayed) && !next.is_on_trial,
+    }
+}
+
+/// At this moment the application does what it wishes to, if it runs, and otherwise nothing.
+spec fn obeys<const W: usize>(moment: Moment<W>, wishes: Seq<Wish>) -> bool {
+    let Moment { number, runs, wish, .. } = moment;
+    if runs && 0 <= number < wishes.len() {
+        wish.confirms == wishes[number].confirms && wish.asks == wishes[number].asks
+    } else {
+        !wish.confirms && !wish.asks
+    }
+}
+
+proof fn one_moment_of_any_device<const W: usize>(now: Moment<W>, next: Moment<W>, slots: Slots)
+    requires
+        next_boot(now, next, slots),
+        is_right(now, slots),
+    ensures
+        leads_on(now, next, slots),
+{
+    sector_by_sector(now.written, next.flash, slots);
+}
+
+proof fn moments_of_any_device<const W: usize>(
+    before: Memory<W>,
+    cuts_left: nat,
+    life: Seq<Moment<W>>,
+    wishes: Seq<Wish>,
+    after: Memory<W>,
+    slots: Slots,
+)
+    requires
+        is_a_life(before, cuts_left, life, wishes, after, slots),
+    ensures
+        life.len() > 0,
+        0 <= life[0].number <= cuts_left - life[0].cuts_left,
+        each_sector_stayed(before, life[0].flash, slots),
+        forall|i: int| 0 < i < life.len() ==> leads_on(life[i - 1], #[trigger] life[i], slots),
+        forall|i: int| 0 <= i < life.len() ==> obeys(#[trigger] life[i], wishes),
+        life.last().number >= wishes.len(),
+        life.last().flash == after,
+        !life.last().is_on_trial,
+{
+    hide(next_boot);
+    hide(is_right);
+    hide(leads_on);
+    sector_by_sector(before, life[0].flash, slots);
+    assert forall|i: int| 0 < i < life.len() implies leads_on(
+        life[i - 1],
+        #[trigger] life[i],
+        slots,
+    ) by {
+        assert(next_boot(life[i - 1], life[i], slots) && is_right(life[i - 1], slots));
+        one_moment_of_any_device(life[i - 1], life[i], slots);
+    }
+}
+
+/// The theorems about trials ask for nothing but this, and promise it for images of any length.
+fn one_trial_of_any_device<const W: usize, D: Device<W>>(
+    device: &mut D,
+    slots: Slots,
+    logs: [u32; 2],
+    pointer: u32,
+    works: bool,
+) -> (confirmed: bool)
+    requires
+        (Layout::TwoLogs { logs, pointer }).fits(old(device)@, slots),
+        6 * slots.len <= u32::MAX,
+    ensures
+        ({
+            ||| works && each_sector_moved(old(device)@, final(device)@, slots)
+            ||| !confirmed && each_sector_stayed(old(device)@, final(device)@, slots)
+        }),
+        works && old(device).run().cuts_left == 0 ==> confirmed,
+        no_other_sector_changed(
+            old(device)@,
+            final(device)@,
+            (Layout::TwoLogs { logs, pointer }).used(slots),
+        ),
+{
+    let confirmed = one_trial(device, slots, logs, pointer, works);
+    proof {
+        sector_by_sector(old(device)@, device@, slots);
+    }
+    confirmed
+}
+
+fn any_trials_of_any_device<const W: usize, D: Device<W>>(
+    device: &mut D,
+    slots: Slots,
+    logs: [u32; 2],
+    pointer: u32,
+    wishes: &[Wish],
+) -> (life: Ghost<Seq<Moment<W>>>)
+    requires
+        (Layout::TwoLogs { logs, pointer }).fits(old(device)@, slots),
+        6 * slots.len <= u32::MAX,
+    ensures
+        life@.len() > 0,
+        0 <= life@[0].number <= old(device).run().cuts_left - life@[0].cuts_left,
+        each_sector_stayed(old(device)@, life@[0].flash, slots),
+        forall|i: int| 0 < i < life@.len() ==> leads_on(life@[i - 1], #[trigger] life@[i], slots),
+        forall|i: int| 0 <= i < life@.len() ==> obeys(#[trigger] life@[i], wishes@),
+        forall|i: int| 0 <= i < life@.len() ==> (#[trigger] life@[i]).runs,
+        life@.last().number >= wishes@.len(),
+        life@.last().flash == final(device)@,
+        !life@.last().is_on_trial,
+        no_other_sector_changed(
+            old(device)@,
+            final(device)@,
+            (Layout::TwoLogs { logs, pointer }).used(slots),
+        ),
+{
+    hide(is_a_life);
+    hide(leads_on);
+    hide(obeys);
+    let life = any_trials(device, slots, logs, pointer, wishes);
+    proof {
+        let before = old(device);
+        moments_of_any_device(before@, before.run().cuts_left, life@, wishes@, device@, slots);
+    }
+    life
+}
+
+/// The slots, the logs and the pointer of the trial, and those of the lowest version.
+spec fn all_sectors(
+    slots: Slots,
+    logs: [u32; 2],
+    pointer: u32,
+    records: [u32; 2],
+    record_pointer: u32,
+) -> Seq<int> {
+    (Layout::TwoLogs { logs, pointer }).used(slots) + seq![
+        records[0] as int,
+        records[1] as int,
+        record_pointer as int,
+    ]
+}
+
+fn any_updates_of_any_device<const W: usize, D: Device<W>>(
+    device: &mut D,
+    slots: Slots,
+    logs: [u32; 2],
+    pointer: u32,
+    records: [u32; 2],
+    record_pointer: u32,
+    wishes: &[Wish],
+) -> (life: Ghost<Seq<Moment<W>>>)
+    requires
+        (Layout::TwoLogs { logs, pointer }).fits(old(device)@, slots),
+        6 * slots.len <= u32::MAX,
+        ({
+            let used = all_sectors(slots, logs, pointer, records, record_pointer);
+            &&& used.no_duplicates()
+            &&& forall|i: int| 0 <= i < used.len() ==> 0 <= #[trigger] used[i] < old(device)@.len()
+        }),
+        version(image(old(device)@, slots.a, slots.len)) < u32::MAX,
+    ensures
+        life@.len() > 0,
+        0 <= life@[0].number <= old(device).run().cuts_left - life@[0].cuts_left,
+        each_sector_stayed(old(device)@, life@[0].flash, slots),
+        forall|i: int| 0 < i < life@.len() ==> leads_on(life@[i - 1], #[trigger] life@[i], slots),
+        forall|i: int| 0 <= i < life@.len() ==> obeys(#[trigger] life@[i], wishes@),
+        forall|i: int|
+            0 <= i < life@.len() ==> {
+                let Moment { flash, is_on_trial, runs, .. } = #[trigger] life@[i];
+                let [a, b] = [
+                    version(image(flash, slots.a, slots.len)),
+                    version(image(flash, slots.b, slots.len)),
+                ];
+                runs <==> !is_on_trial || b <= a < u32::MAX
+            },
+        life@.last().number >= wishes@.len(),
+        forall|i: int, j: int|
+            0 <= i < j < life@.len() && (#[trigger] life@[i]).is_kept && (#[trigger] life@[j]).runs
+                ==> version(image(life@[i].flash, slots.a, slots.len)) <= version(
+                image(life@[j].flash, slots.a, slots.len),
+            ),
+        life@.last().flash == final(device)@,
+        !life@.last().is_on_trial,
+        no_other_sector_changed(
+            old(device)@,
+            final(device)@,
+            all_sectors(slots, logs, pointer, records, record_pointer),
+        ),
+{
+    hide(is_a_life);
+    hide(leads_on);
+    hide(obeys);
+    let places = Places { slots, logs, pointer, records, record_pointer };
+    let life = any_updates(device, places, wishes);
+    proof {
+        let before = old(device);
+        moments_of_any_device(before@, before.run().cuts_left, life@, wishes@, device@, slots);
+    }
+    life
+}
+
+/// If an older image starts after a newer one, the newer one was on trial.
+fn whatever_is_written_of_any_device<const W: usize, D: Device<W>>(
+    device: &mut D,
+    slots: Slots,
+    logs: [u32; 2],
+    pointer: u32,
+    records: [u32; 2],
+    record_pointer: u32,
+    power_ons: u32,
+) -> (starts: Ghost<Seq<Start>>)
+    requires
+        (Layout::TwoLogs { logs, pointer }).fits(old(device)@, slots),
+        6 * slots.len <= u32::MAX,
+        ({
+            let used = all_sectors(slots, logs, pointer, records, record_pointer);
+            &&& used.no_duplicates()
+            &&& forall|i: int| 0 <= i < used.len() ==> 0 <= #[trigger] used[i] < old(device)@.len()
+        }),
+    ensures
+        forall|i: int, j: int|
+            0 <= i < j < starts@.len() && (#[trigger] starts@[j]).version < (
+            #[trigger] starts@[i]).version ==> starts@[i].is_on_trial,
+{
+    let places = Places { slots, logs, pointer, records, record_pointer };
+    whatever_is_written(device, places, power_ons)
+}
+
+/// The first image has the version 0.
+proof fn first_version(m: Memory<4>)
+    requires
+        m.len() == 14,
+        m[0].len() == 10,
+        forall|i: int| 0 <= i < 4 ==> #[trigger] m[0][0].data[i] == 0,
+    ensures
+        version(image(m, 0, 3)) == 0,
+{
+    assert(image(m, 0, 3)[0][0] == m[0][0].data);
 }
 
 /// The numbers in the first bytes of the slots.
@@ -775,10 +1334,10 @@ proof fn others_are_untouched<const W: usize>(
 
 proof fn images_show(before: Memory<4>, after: Memory<4>, by: int)
     requires
-        before.len() == 11,
-        forall|s: int| 0 <= s < 11 ==> (#[trigger] before[s]).len() == 10,
+        before.len() >= 6,
+        forall|s: int| 0 <= s < 6 ==> (#[trigger] before[s]).len() == 10,
         forall|s: int, u: int, i: int|
-            0 <= s < 11 && 0 <= u < 10 && 0 <= i < 4 ==> #[trigger] before[s][u].data[i] == s,
+            0 <= s < 6 && 0 <= u < 10 && 0 <= i < 4 ==> #[trigger] before[s][u].data[i] == s,
         by == 0 && in_place(before, after, 0, 3, 3) || by == 3 && exchanged(before, after, 0, 3, 3),
     ensures
         by == 0 ==> shows(after, [0, 1, 2, 3, 4, 5]),

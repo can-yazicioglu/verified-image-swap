@@ -26,6 +26,7 @@ pub fn copy_sector<const W: usize, F: Flash<W>>(
         final(flash).run().erases <= old(flash).run().erases + 1,
         only_sector_changed(old(flash)@, final(flash)@, target as int),
         r is Ok ==> content(final(flash)@[target as int]) == content(old(flash)@[source as int]),
+        r is Ok ==> crate::slots::whole(final(flash)@[target as int]),
 {
     flash.erase(target)?;
     let mut u = 0;
@@ -45,6 +46,7 @@ pub fn copy_sector<const W: usize, F: Flash<W>>(
                     flash,
                 )@[source as int][v].data,
             forall|v: int| u <= v < units ==> (#[trigger] flash@[target as int][v]).past is Erased,
+            forall|v: int| 0 <= v < u ==> (#[trigger] flash@[target as int][v]).past is Programmed,
         decreases units - u,
     {
         let data = flash.read(source, u)?;

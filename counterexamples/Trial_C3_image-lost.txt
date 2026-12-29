@@ -1,0 +1,25 @@
+# One power cut hits the last mark of the way back. The next boot reads it as
+# set, so nothing is due, and the application writes a new image to slot B. One
+# boot later the mark reads as erased. The way back looks unfinished, its last
+# copy is made again, and the new image is gone.
+layout Trial
+contract C3
+n 1
+U 7
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask returns ASKED
+power on
+  boot returns ON_TRIAL
+power on
+  boot is cut during step 31, program G[1][3] ZEROS, leaves ZEROS
+power on
+  read 5 of boot, G[1][3], shows ZEROS
+  boot returns NOTHING_TO_DO
+  new image in B
+power on
+  read 5 of boot, G[1][3], shows ONES
+  boot returns WENT_BACK
+  lost B[0]

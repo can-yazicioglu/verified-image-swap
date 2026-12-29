@@ -51,7 +51,7 @@ power on
 #[test]
 fn every_file_comes_true() {
     let files = all_files();
-    assert_eq!(files.len(), 7);
+    assert_eq!(files.len(), 8);
     for (name, text) in files {
         let run = WrittenRun::parse(&text).unwrap_or_else(|error| panic!("{name}: {error}"));
         let Case {

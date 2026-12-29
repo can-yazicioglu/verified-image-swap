@@ -4,7 +4,8 @@ Each file here is a run of the library, from the first power-on to the failure. 
 layout, the contract and what goes wrong: `image-lost`, or `forbidden-step` for a program step that the
 contract does not allow. There is one file for each cross in the figure of the [README](../README.md),
 and one power cut is enough in each of them. For L1 a second file ends at the forbidden step itself.
-Under C3 these are the shortest runs. What breaks all three layouts there in the same way stands in
+One more file shows the same under C3 for `Trial`, the swap that has to be confirmed. The runs under C3
+are the shortest there are. What breaks all three layouts there in the same way stands in
 [layouts.md](../docs/layouts.md#with-unsteady-reads), and [a test](../sim/tests/unsteady_reads.rs)
 plays it.
 

@@ -78,7 +78,10 @@ impl Fate for Plan {
 
 /// The contents that a torn unit can have.
 fn torn_unit(case: Case, sector: Sector, unit: u32) -> HashSet<Content> {
-    let steps = 3 * case.image_sectors;
+    let steps = match case.layout {
+        Layout::Trial => 6 * case.image_sectors,
+        _ => 3 * case.image_sectors,
+    };
     let numbers = (0..=steps).map(Content::number);
     let mut contents = HashSet::from([Content::ONES, Content::GARBAGE]);
     match (sector, unit) {
@@ -205,16 +208,32 @@ fn run_all(device: &mut Device, call: Call, state: &[Unit], reached: &mut Reache
             }
             again(step, Cut::After);
         }
-        if let (End::Returned(_), Call::Boot) = (&end, call) {
-            run_all(device, Call::Ask, &after, reached);
+        if let (End::Returned(reply), Call::Boot) = (&end, call) {
+            let calls: &[Call] = match places.case.layout {
+                Layout::Trial => &[Call::Ask, Call::Confirm],
+                _ => &[Call::Ask],
+            };
+            for &call in calls {
+                run_all(device, call, &after, reached);
+            }
+            // The old image stays in slot B while the new one is on trial.
+            let is_free = *reply != Reply::OnTrial;
             if !images_are_complete(places, &after) {
                 reached.image_lost = true;
-            } else if let Some(state) = with_new_image(places, &after) {
-                run_all(device, Call::Ask, &state, reached);
+            } else if let Some(state) = with_new_image(places, &after).filter(|_| is_free) {
+                for &call in calls {
+                    run_all(device, call, &state, reached);
+                }
                 reached.without_a_cut.insert(state);
             }
         } else if places.case.contract != Contract::C3 {
-            assert_eq!(end, End::Returned(Reply::Asked));
+            let replies = match (places.case.layout, call) {
+                (_, Call::Boot) => unreachable!("handled above"),
+                (Layout::Trial, Call::Ask) => &[Reply::Asked, Reply::AlreadyDue][..],
+                (_, Call::Ask) => &[Reply::Asked],
+                (_, Call::Confirm) => &[Reply::Confirmed, Reply::NoTrial],
+            };
+            assert!(replies.iter().any(|&reply| end == End::Returned(reply)));
         }
         reached.without_a_cut.insert(after);
         if !plan.count_up() {
@@ -315,6 +334,12 @@ fn rotating_records() {
 fn two_logs() {
     compare(Layout::L3, Contract::C2, 1, 2);
     compare(Layout::L3, Contract::C3, 1, 2);
+}
+
+#[test]
+fn on_trial() {
+    compare(Layout::Trial, Contract::C2, 1, 2);
+    compare(Layout::Trial, Contract::C3, 1, 2);
 }
 
 /// Takes minutes even with optimisation: `cargo test --release -- --ignored`.

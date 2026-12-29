@@ -7,6 +7,7 @@ use power_cuts::written::WrittenRun;
 
 const BOOT: u32 = 0;
 const ASK: u32 = 1;
+const CONFIRM: u32 = 2;
 const FINE: u32 = 0;
 const LOST: u32 = 2;
 
@@ -72,7 +73,8 @@ fn a_life_that_went_wrong_can_be_replayed() {
                 };
                 let run = life.try_call(call, cut_at, seed % 3, seed);
                 call = if run.cut.is_none() && call == BOOT {
-                    ASK
+                    // Without a trial a confirmation does nothing, and only one layout has trials.
+                    [ASK, CONFIRM][(layout == 4 && seed % 5 < 2) as usize]
                 } else {
                     BOOT
                 };
@@ -106,7 +108,10 @@ fn last_flash(pictures: &Pictures) -> Vec<u8> {
 fn a_cut_run_looks_like_the_uncut_one_before() {
     for (layout, contract, _) in pairs() {
         let mut life = Life::new(layout, contract);
-        for call in [ASK, BOOT, ASK, BOOT] {
+        for call in [ASK, BOOT, CONFIRM, BOOT, ASK, BOOT] {
+            if call == CONFIRM && layout != 4 {
+                continue;
+            }
             let whole = life.try_call(call, 0, 0, 7);
             let pictures = Pictures::of(&life, &whole);
             let each = pictures.bytes_each() as usize;
@@ -175,6 +180,12 @@ fn versions_follow_the_data() {
         call(&mut life, ASK, 0);
         call(&mut life, BOOT, 0);
         assert_eq!(versions(&life), [2, 1]);
+        if layout == 4 {
+            // The old image has to stay until the new one has confirmed itself.
+            assert_eq!(life.write_new_image(), 0);
+            call(&mut life, CONFIRM, 0);
+            call(&mut life, BOOT, 0);
+        }
         assert_eq!([life.write_new_image(), life.write_new_image()], [3, 4]);
         assert_eq!(versions(&life), [2, 4]);
         call(&mut life, ASK, 0);
@@ -240,4 +251,21 @@ fn a_run_ends_as_the_library_says() {
     // Asked, already due, cut, swapped, nothing to do.
     assert_eq!([end(ASK, 0), end(ASK, 0)], [3, 2]);
     assert_eq!([end(BOOT, 5), end(BOOT, 0), end(BOOT, 0)], [4, 1, 0]);
+}
+
+#[test]
+fn a_trial_ends_as_the_library_says() {
+    let mut life = Life::new(4, 2);
+    let mut end = |call, cut_at| {
+        let run: Run = life.try_call(call, cut_at, 0, 1);
+        let end = run.end_as_number();
+        assert_eq!(life.accept(run), FINE);
+        end
+    };
+    // No trial, asked, on trial, went back.
+    assert_eq!([end(CONFIRM, 0), end(ASK, 0)], [7, 3]);
+    assert_eq!([end(BOOT, 0), end(BOOT, 0)], [5, 6]);
+    // Asked, on trial, confirmed, nothing to do.
+    assert_eq!([end(ASK, 0), end(BOOT, 0)], [3, 5]);
+    assert_eq!([end(CONFIRM, 0), end(BOOT, 0)], [8, 0]);
 }

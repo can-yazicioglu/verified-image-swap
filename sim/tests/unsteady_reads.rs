@@ -111,12 +111,12 @@ impl Bench {
 }
 
 /// It does not take a whole unit that reads differently every time. In the unit that this step changes one
-/// loose bit is enough, whichever bit it is. The others can be steady as they were before the step, or as
-/// they are after it.
+/// loose bit is enough, whichever bit it is. The others are steady then as they were before the step if it
+/// sets the flag of L1 or erases the pointer of L3, and otherwise as they are after it.
 #[test]
 fn one_loose_bit_is_enough() {
     let (mut tried, mut erases) = (0, 0);
-    for layout in Layout::ALL {
+    for layout in [Layout::L1, Layout::L2, Layout::L3] {
         for case in Case::of_size(layout, Contract::C3, 2) {
             let bench = Bench::new(case);
             for memory in bench.at_rest() {
@@ -133,10 +133,13 @@ fn one_loose_bit_is_enough() {
                 };
                 let bits = |memory: &[Unit]| u32::from_le_bytes(memory[at].content.0);
                 let (old, new) = (bits(&before), bits(&complete));
-                erases += u32::from(new == u32::MAX);
+                let is_erase = new == u32::MAX;
+                erases += u32::from(is_erase);
+                let as_before = layout == Layout::L1 || is_erase;
                 for bit in (0..32).filter(|bit| (old ^ new) >> bit & 1 == 1) {
                     let decides = |rest: u32| works_with(rest) != works_with(rest ^ 1 << bit);
-                    assert!(decides(old) || decides(new), "bit {bit}: {case:?}");
+                    let found = (decides(old), decides(new));
+                    assert_eq!(found, (as_before, !as_before), "bit {bit}: {case:?}");
                     tried += 1;
                 }
             }

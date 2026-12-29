@@ -1,7 +1,7 @@
 {
-  "cases": 54,
+  "cases": 75,
   "most_states": 156033293,
-  "runs_for_them": 940702,
+  "runs_for_them": 941209,
   "runs_with_a_cut": 67524,
   "cuts_until_failure": {
     "L1 under C2": {
@@ -23,22 +23,52 @@
       "forbidden_step": null,
       "wrong_order": 1,
       "image_lost": 1
+    },
+    "Trial under C3": {
+      "forbidden_step": null,
+      "wrong_order": 1,
+      "image_lost": 1
     }
   },
-  "verified": 182,
+  "ways_to_use_the_lowest_version": {
+    "raise it to the image that is kept": {
+      "nothing_may_run": null,
+      "an_older_one_runs": null
+    },
+    "raise it to the image that is about to start": {
+      "nothing_may_run": 0,
+      "an_older_one_runs": null
+    },
+    "raise it only if nothing is on trial": {
+      "nothing_may_run": null,
+      "an_older_one_runs": 0
+    },
+    "let the new image raise it before it confirms": {
+      "nothing_may_run": 1,
+      "an_older_one_runs": null
+    },
+    "start every image": {
+      "nothing_may_run": null,
+      "an_older_one_runs": 0
+    }
+  },
+  "verified": 249,
   "errors": 0,
   "faults": {
-    "planted": 117,
-    "refused_by_the_proof": 116,
-    "in_the_compiled_code": 39,
-    "found_by_power_cuts": 29,
-    "found_by_other_tests": 10,
-    "in_the_checks": 59
+    "planted": 155,
+    "refused_by_the_proof": 154,
+    "in_the_compiled_code": 50,
+    "found_by_power_cuts": 36,
+    "found_by_other_tests": 14,
+    "in_the_checks": 63
   },
   "lines": {
-    "compiled": 406,
+    "compiled": 419,
     "trusted": 479,
-    "statements_and_proofs": 2232,
+    "statements_and_proofs": 2828,
+    "trial_compiled": 126,
+    "trial_trusted": 451,
+    "trial_proofs": 1204,
     "any_code_trusted": 166,
     "any_code_proofs": 1192
   },
@@ -58,6 +88,11 @@
         "swap": 932,
         "helpers": 398,
         "together": 1330
+      },
+      "Trial": {
+        "swap": 1174,
+        "helpers": 398,
+        "together": 1572
       }
     },
     "thumbv6m-none-eabi": {
@@ -75,6 +110,11 @@
         "swap": 784,
         "helpers": 986,
         "together": 1770
+      },
+      "Trial": {
+        "swap": 982,
+        "helpers": 986,
+        "together": 1968
       }
     }
   }

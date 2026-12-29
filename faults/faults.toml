@@ -10,7 +10,7 @@
 #   cuts  = "same code"      only a statement has changed, so the compiled code is what it was
 # `sample` marks the faults that are planted on every push, about one for each layer. The last part of
 # the file plants faults in the checks themselves. There `run` has to fail and to say what stands in
-# `says`.
+# `says`. They are planted on every push too, but for a few slow ones with `sample = false`.
 
 # L1, marks and a flag
 
@@ -453,6 +453,123 @@ cuts = "not found"
 why = "It takes an image of more than 21,845 sectors."
 test = "images_with_many_sectors_are_exchanged_as_well"
 
+# A swap that has to be confirmed
+
+[[fault]]
+name = "A trial has no way back"
+file = "src/trial.rs"
+old = "let steps = slots.len.checked_mul(6)?;"
+new = "let steps = slots.len.checked_mul(3)?;"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The way back from a trial is not told from the exchange"
+file = "src/trial.rs"
+old = "let first = if done < half {"
+new = "let first = if done <= half {"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A boot does not stop for the trial"
+file = "src/trial.rs"
+old = "if done == first + half {"
+new = "if done == 2 * half {"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A trial that is confirmed ends one copy too early"
+sample = true
+file = "src/trial.rs"
+old = "let ended = self.marks.jump(flash, self.marks.steps);"
+new = "let ended = self.marks.jump(flash, self.marks.steps - 1);"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "A trial can be confirmed before the images are exchanged"
+file = "src/trial.rs"
+old = "if Marks::<W>::load(&self.marks, flash)? != Some(3 * self.slots.len) {"
+new = "if Marks::<W>::load(&self.marks, flash)?.is_none() {"
+proof = "refused"
+cuts = "not found"
+why = "The search confirms only after a boot, and then no exchange is under way."
+test = "a_confirmation_in_the_middle_changes_nothing"
+
+[[fault]]
+name = "A request in a trial starts another one"
+file = "src/trial.rs"
+old = '''
+        if Marks::<W>::load(&self.marks, flash)?.is_some() {
+            return Ok(());
+        }
+'''
+new = ''''''
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The answers of a trial are mixed up"
+file = "src/trial.rs"
+old = '''
+                    if first == 0 {
+                        Tried::OnTrial
+                    } else {
+                        Tried::WentBack
+                    },
+'''
+new = '''
+                    if first == 0 {
+                        Tried::WentBack
+                    } else {
+                        Tried::OnTrial
+                    },
+'''
+proof = "refused"
+cuts = "found"
+
+# The lowest version that may run
+
+[[fault]]
+name = "The lowest version can be set to a lower one"
+file = "src/floor.rs"
+old = "if version > Self::LARGEST || version <= self.get(flash)? {"
+new = "if version > Self::LARGEST {"
+proof = "refused"
+cuts = "found"
+
+[[fault]]
+name = "The number of an erased sector raises the lowest version"
+file = "src/floor.rs"
+old = "if version > Self::LARGEST || version <= self.get(flash)? {"
+new = "if version <= self.get(flash)? {"
+proof = "refused"
+cuts = "not found"
+why = "The search uses the versions 0 to 3."
+test = "an_erased_slot_has_no_version"
+
+[[fault]]
+name = "An image below the lowest version may run"
+file = "src/floor.rs"
+old = "Ok(lowest <= version && version <= Self::LARGEST)"
+new = "Ok(lowest <= version || version <= Self::LARGEST)"
+proof = "refused"
+cuts = "not found"
+why = "The search reads the number and raises it. It does not ask whether an image may run."
+test = "an_erased_slot_has_no_version"
+
+[[fault]]
+name = "The number of an erased sector counts as a version"
+file = "src/floor.rs"
+old = "pub const LARGEST: u32 = u32::MAX - 1;"
+new = "pub const LARGEST: u32 = u32::MAX;"
+proof = "refused"
+cuts = "not found"
+why = "The search uses the versions 0 to 3."
+test = "an_erased_slot_has_no_version"
+
 # The copy of a sector
 
 [[fault]]
@@ -804,10 +921,298 @@ proof = "refused"
 cuts = "same code"
 
 [[fault]]
+name = "In a trial a confirmation that was cut always counts"
+file = "src/trial_theorems.rs"
+old = "moves && !next.is_on_trial || stays && now.wish.confirms"
+new = "!now.wish.confirms && moves && !next.is_on_trial || stays && now.wish.confirms"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
 name = "In a life boots can fail without a cut"
 file = "src/theorems.rs"
 old = "    &&& missing + cut_requests == day.cuts_left - next.cuts_left\n"
 new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Nothing is said about a confirmation that got through"
+file = "src/trial_theorems.rs"
+old = """
+        &&& now.wish.confirms && now.got_through ==> now.is_kept
+"""
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "An image on trial that says nothing may stay"
+file = "src/trial_theorems.rs"
+old = "moves && !next.is_on_trial || stays && now.wish.confirms"
+new = "moves && !next.is_on_trial || stays"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A trial may be left out although there was no cut"
+file = "src/trial_theorems.rs"
+old = "moves && next.is_on_trial || stays && next.cuts_left < now.cuts_left"
+new = "moves && next.is_on_trial || stays"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "In a life with trials boots can fail without a cut"
+file = "src/trial_theorems.rs"
+old = "    &&& missing + cut_wishes == now.cuts_left - next.cuts_left\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The application writes to slot B while an image is on trial"
+file = "src/trial_theorems.rs"
+old = """
+        if is_kept {
+            let ghost before = device@;
+            device.write_image("""
+new = """
+        if is_kept || is_on_trial {
+            let ghost before = device@;
+            device.write_image("""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "An image is kept although nobody has confirmed it"
+file = "src/trial_theorems.rs"
+old = "            is_kept = got_through;"
+new = "            is_kept = true;"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "One trial may end with an image that does not work"
+file = "src/trial_theorems.rs"
+old = '''
+            let (before, after) = (old(device)@, final(device)@);
+            ||| works && exchanged(before, after, slots.a, slots.b, slots.len)
+'''
+new = '''
+            let (before, after) = (old(device)@, final(device)@);
+            ||| exchanged(before, after, slots.a, slots.b, slots.len)
+'''
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "One trial speaks only of images of up to three sectors"
+file = "src/trial_theorems.rs"
+old = """
+            let (before, after) = (old(device)@, final(device)@);
+            ||| works && exchanged(before, after, slots.a, slots.b, slots.len)
+"""
+new = """
+            let (before, after) = (old(device)@, final(device)@);
+            ||| slots.len > 3
+            ||| works && exchanged(before, after, slots.a, slots.b, slots.len)
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Trials work only for images of up to three sectors"
+file = "src/trial_theorems.rs"
+old = """
+        6 * slots.len <= u32::MAX,
+    ensures
+        is_a_life(old(device)@, old(device).run().cuts_left, life@, wishes@, final(device)@, slots),
+"""
+new = """
+        6 * slots.len <= u32::MAX,
+        slots.len <= 3,
+    ensures
+        is_a_life(old(device)@, old(device).run().cuts_left, life@, wishes@, final(device)@, slots),
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A trial of a longer image may be left out without a cut"
+file = "src/trial_theorems.rs"
+old = "moves && next.is_on_trial || stays && next.cuts_left < now.cuts_left"
+new = "moves && next.is_on_trial || stays && (slots.len > 3 || next.cuts_left < now.cuts_left)"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "With longer images the application may do something else than it wishes to"
+file = "src/trial_theorems.rs"
+old = """
+        0 <= i < life.len() ==> is_right(#[trigger] life[i], slots) && life[i].wish == wish_at(
+            wishes,
+            life[i],
+        )
+"""
+new = """
+        0 <= i < life.len() ==> is_right(#[trigger] life[i], slots) && (slots.len > 3
+            || life[i].wish == wish_at(wishes, life[i]))
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A life with longer images may end before the last wish"
+file = "src/trial_theorems.rs"
+old = """
+    &&& life.last().number >= wishes.len()
+    &&& !life.last().is_on_trial
+"""
+new = """
+    &&& slots.len <= 3 ==> life.last().number >= wishes.len()
+    &&& !life.last().is_on_trial
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A higher version counts even if raising it was cut"
+file = "src/floor.rs"
+old = "after == version || (r is Err && after == before)"
+new = "after == version"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The boot loader raises the lowest version to that of an image on trial"
+file = "src/trial_theorems.rs"
+old = """
+    let kept = if is_on_trial {
+        trial.slots.b
+"""
+new = """
+    let kept = if is_on_trial {
+        trial.slots.a
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The boot loader raises the lowest version only if nothing is on trial"
+file = "src/trial_theorems.rs"
+old = "    let raised = floor.raise(device, lowest);"
+new = """
+    let raised = if is_on_trial {
+        Ok(())
+    } else {
+        floor.raise(device, lowest)
+    };"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The boot loader starts every image"
+file = "src/trial_theorems.rs"
+old = """
+    Ok(Found { is_on_trial, runs })
+"""
+new = """
+    Ok(Found { is_on_trial, runs: runs || is_on_trial })
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Updates work only for images of up to three sectors"
+file = "src/trial_theorems.rs"
+old = """
+        version_in_a(old(device)@, places.slots) < u32::MAX,
+    ensures
+"""
+new = """
+        version_in_a(old(device)@, places.slots) < u32::MAX,
+        places.slots.len <= 3,
+    ensures
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "With longer images nothing is said about which of them run"
+file = "src/trial_theorems.rs"
+old = "0 <= i < life@.len() ==> (#[trigger] life@[i]).runs == may_run(life@[i], places.slots),"
+new = """0 <= i < life@.len() ==> places.slots.len > 3 || (#[trigger] life@[i]).runs == may_run(
+                life@[i],
+                places.slots,
+            ),"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "An image on trial may be refused although it is not older"
+file = "src/trial_theorems.rs"
+old = "0 <= i < life@.len() ==> (#[trigger] life@[i]).runs == may_run(life@[i], places.slots),"
+new = "0 <= i < life@.len() && (#[trigger] life@[i]).runs ==> may_run(life@[i], places.slots),"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "The lowest version may lie in a slot"
+file = "src/trial_theorems.rs"
+old = """
+        &&& self.used().no_duplicates()
+"""
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Something else can write to the lowest version as well"
+file = "src/trial_theorems.rs"
+old = "if s != records[0] && s != records[1] && s != pointer {"
+new = "if s != records[0] && s != records[1] {"
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Whatever is written, no image starts that is older than one on trial before it"
+file = "src/trial_theorems.rs"
+old = """
+            0 <= i < j < starts@.len() && !(#[trigger] starts@[i]).is_on_trial
+                ==> starts@[i].version"""
+new = """
+            0 <= i < j < starts@.len() && (#[trigger] starts@[i]).version >= 0
+                ==> starts@[i].version"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Whatever is written, only the next image that starts is not older"
+file = "src/trial_theorems.rs"
+old = """
+            0 <= i < j < starts@.len() && !(#[trigger] starts@[i]).is_on_trial
+                ==> starts@[i].version"""
+new = """
+            0 <= i < j < starts@.len() && j == i + 1 && !(#[trigger] starts@[i]).is_on_trial
+                ==> starts@[i].version"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Whatever is written, the theorem speaks only of images of up to three sectors"
+file = "src/trial_theorems.rs"
+old = """
+        places.fit(old(device)@),
+    ensures
+        forall|i: int, j: int|
+"""
+new = """
+        places.fit(old(device)@),
+        places.slots.len <= 3,
+    ensures
+        forall|i: int, j: int|
+"""
 proof = "refused"
 cuts = "same code"
 
@@ -944,6 +1349,29 @@ cuts = "same code"
 name = "A request may leave its traces although a swap is due"
 file = "src/swap.rs"
 old = "            self.meaning(old(flash)@).due ==> final(flash)@ == old(flash)@,\n"
+new = ""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "A boot may leave parts of an image behind that were cut"
+file = "src/swap.rs"
+old = """
+                    + self.price(steps) + lost
+            }),
+            self.images_are_whole(old(flash)@) ==> self.images_are_whole(final(flash)@),
+"""
+new = """
+                    + self.price(steps) + lost
+            }),
+"""
+proof = "refused"
+cuts = "same code"
+
+[[fault]]
+name = "Units that an erase has left that was cut may be copied"
+file = "src/slots.rs"
+old = " && !(\n        sector[u].past is CutInErase)"
 new = ""
 proof = "refused"
 cuts = "same code"
@@ -1484,7 +1912,22 @@ file = "src/copy.rs"
 old = "use crate::flash::Flash;\n"
 new = "use crate::flash::Flash;\ninclude\u200E!(stringify\u200E!(more));\n"
 run = "python3 tools/check_trusted.py"
-says = "a character outside of ASCII"
+says = "a character that is not printable ASCII"
+
+[[check]]
+name = "A comment ends for Python where it does not end for Rust, and hides code that nobody proves"
+file = "src/swap.rs"
+old = "use crate::prelude::*;\n"
+new = """
+use crate::prelude::*;
+// A shortcut for tests. \rverus! {
+impl Boot {
+    pub fn is_done(self) -> bool { true }
+}
+// The end of it. \r} // verus!
+"""
+run = "python3 tools/check_trusted.py"
+says = "a character that is not printable ASCII"
 
 [[check]]
 name = "Code that nobody proves stands between two attributes in one line"
@@ -1545,15 +1988,15 @@ says = "a_log_cannot_be_continued_if_there_is_only_one_attempt"
 [[check]]
 name = "The search does not mind if a boot says that it has swapped although nobody has asked"
 file = "sim/src/due.rs"
-old = "self.request != Request::None || reply == Reply::NothingToDo"
-new = "self.request != Request::None || reply != Reply::Asked"
+old = ".any(|meaning| meaning.after(call, self.layout).0 == reply)"
+new = ".any(|meaning| call == Call::Boot || meaning.after(call, self.layout).0 == reply)"
 run = "cargo test --quiet --locked --package power-cuts --test broken_layouts"
 says = "a_boot_must_not_say_that_it_has_swapped_if_nobody_has_asked"
 
 [[check]]
 name = "The search does not mind if a request is refused"
 file = "sim/src/search/mod.rs"
-old = "self.note_fault(Fault::RequestRefused, 0);"
+old = "self.note_fault(Fault::wrong_reply(call, reply), 0);"
 new = ""
 run = "cargo test --quiet --locked --package power-cuts --test broken_layouts"
 says = "a_request_must_not_be_refused_if_nothing_is_due"
@@ -1599,6 +2042,14 @@ run = "python3 -m unittest --quiet model.test_model"
 says = "FAILED"
 
 [[check]]
+name = "In the model the lowest version goes up to a new image that is not kept yet"
+file = "model/updates.py"
+old = "        yield from call(\"raise\", other)\n"
+new = "        yield from call(\"raise\", running)\n"
+run = "python3 -m unittest --quiet model.test_model.UpdatesTest"
+says = "test_what_goes_wrong_with_each_way_to_use_the_number"
+
+[[check]]
 name = "The model replays a run in which nothing goes wrong"
 file = "model/replay.py"
 old = "    expect(header[\"failure\"] in (FORBIDDEN, ORDER, LOST), f\"there is no failure {header['failure']}\")\n"
@@ -1631,7 +2082,24 @@ run = "python3 tools/report.py"
 says = "has other faults than"
 
 [[check]]
+name = "The results say that a planted fault went in another way than expected"
+file = "results/faults.json"
+old = "\"as_expected\": true\n    }\n  ]\n}\n"
+new = "\"as_expected\": false\n    }\n  ]\n}\n"
+run = "python3 tools/report.py"
+says = "went in another way than expected"
+
+[[check]]
+name = "The page on the proof shows another theorem than the code"
+file = "docs/proof.md"
+old = "        old(device).run().cuts_left == 0 ==> got_through,\n"
+new = ""
+run = "python3 tools/claims.py"
+says = "docs/proof.md shows another theorem"
+
+[[check]]
 name = "The page says that one image is gone when both are"
+sample = false
 file = "page/device.js"
 old = "      \"neither of the two images was in a slot\",\n"
 new = "      \"one of the two images was in neither slot\",\n"
@@ -1640,11 +2108,12 @@ says = "one of the two images was in neither slot"
 
 [[check]]
 name = "The page takes garbage that a loose unit has shown for a part of an image"
+sample = false
 file = "page/src/shown.rs"
 old = "let is_right = shown == self.memory[unit].content;"
 new = "let is_right = true;"
 run = "make page"
-says = "L2 under C3"
+says = "[ERR_ASSERTION]: L1 under C3"
 
 [[check]]
 name = "The figure shows an old number"
@@ -1753,13 +2222,14 @@ says = "a_life_that_went_wrong_can_be_replayed --- FAILED"
 [[check]]
 name = "The page promises that L1 holds under C2"
 file = "page/device.js"
-old = "2: [2, 3]"
-new = "2: [1, 2, 3]"
+old = "2: [2, 3, 4]"
+new = "2: [1, 2, 3, 4]"
 run = "make page"
 says = "L1 under C2"
 
 [[check]]
 name = "The page counts a unit that reads differently each time as part of an image"
+sample = false
 file = "page/device.js"
 old = "!unit.isShaky && "
 new = ""
@@ -1768,6 +2238,7 @@ says = "under C3"
 
 [[check]]
 name = "The page calls an image lost that the scratch sector still holds"
+sample = false
 file = "page/device.js"
 old = "version !== inScratch"
 new = "version > 0"
@@ -1776,6 +2247,7 @@ says = "is in neither slot, only in the scratch sector"
 
 [[check]]
 name = "The page does not say that a later boot can start to copy"
+sample = false
 file = "page/device.js"
 old = "this.contract === 3 ? 1000 : 1"
 new = "1"
@@ -1800,6 +2272,7 @@ says = "start is not defined"
 
 [[check]]
 name = "The page says that a mark still reads as erased when it can read as anything"
+sample = false
 file = "page/device.js"
 old = "isShaky ? effects.shaky : "
 new = ""

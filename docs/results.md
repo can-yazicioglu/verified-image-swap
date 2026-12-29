@@ -1,29 +1,28 @@
 # Results
 
 `make results` makes all files in `results/` again, and from them the tables on this page and the
-figure, but for the seconds. That takes about an hour on two cores, most of it for the planted faults.
-The tests run with `make check`.
+figure, but for the seconds. That takes about three hours on two cores, most of it for the planted
+faults. The tests run with `make check`.
 
 ## Power cuts on the compiled code
 
 Each case is a search with units of four bytes. It starts with two images in their slots and garbage
 everywhere else, and `format` runs once, without a cut. Then the search follows everything that power
-cuts can lead to: a cut before, during and after every erase and every program step, in a boot and in a
-request, also in a boot that goes on after an earlier cut. After each boot that gets through the
-application may write a new image to slot B. The search ends when nothing new turns up. (For file
-systems FiSC crashes real code in many states, also once during the recovery. CrashMonkey and ACE try
-all small workloads there, with a crash after each call that makes data durable, see rows 55 and 56 of
-[sources.md](sources.md#what-storage-promises).)
+cuts can lead to: a cut before, during and after every erase and every program step, in a boot, a
+request or a confirmation, also in a boot that goes on after an earlier cut. After each boot that gets
+through the application may write a new image to slot B. The search ends when nothing new turns up.
+(For file systems FiSC crashes real code in many states, also once during the recovery. CrashMonkey and
+ACE try all small workloads there, with a crash after each call that makes data durable, see rows 55
+and 56 of [sources.md](sources.md#what-storage-promises).)
 
 - *States* are the different contents that the flash can have when the power comes on. This includes
   what no read can tell, for example whether a unit still takes a program step. A new image takes over
   the name of the old one, and what the scratch sector still holds of the old one counts as garbage. So
   the number of states stays finite.
-- *Runs* are the times that the library was called, with and without a cut. For the two largest sizes
-  they are far fewer than the states, see below. They stand in
-  [`results/cuts.json`](../results/cuts.json). The column *cuts* that `make check` prints is something
-  else: all ways to cut the runs that start in these states, most of which are worked out and not
-  carried out.
+- *Runs* are the times that the library was called, with and without a cut. For the largest sizes they
+  are far fewer than the states, see below. They stand in [`results/cuts.json`](../results/cuts.json).
+  The column *cuts* that `make check` prints is something else: all ways to cut the runs that start in
+  these states, most of which are worked out and not carried out.
 - What a cut leaves in a mark: it can read as erased or as garbage, in the flag of L1 and the pointer
   of L3 also as zeros, and where the layout looks for a number also as each of these numbers. Garbage
   stands for all other contents, because the library makes no difference between them. After a cut
@@ -56,33 +55,41 @@ torn units with any bytes, on 12,000 devices with 40 boots each
 ([`sim/tests/random_lives.rs`](../sim/tests/random_lives.rs)). With L2 a cut in a program step may
 damage its whole sector there.
 
-"L3, 3 × 10" stands for L3 with images of three sectors and ten units in each sector. Each of these 18
-sizes is searched under each of the three contracts, which makes 54 cases. Under C3 all of them break,
-and under C2 those of L1. The table has the others. Under C1 there are more states, because a unit that
-reads as erased after a cut can still take zeros or not.
+"L3, 3 × 10" stands for L3 with images of three sectors and ten units in each sector. The rows *Trial*
+are L3 for a swap that has to be confirmed. After a boot the application asks, or confirms, or does
+nothing. Each of these sizes is searched under each of the three contracts, which makes 75 cases.
+Under C3 all of them break, and under C2 those of L1. The table has the others. Under C1 there are more
+states, because a unit that reads as erased after a cut can still take zeros or not.
 
 | Case | States under C1 | Runs under C1 | States under C2 | Runs under C2 |
 |---|---:|---:|---:|---:|
-| L1, 1 × 3 | 2,140 | 3,887 | breaks | breaks |
-| L1, 2 × 6 | 34,060 | 57,951 | breaks | breaks |
-| L1, 3 × 9 | 398,620 | 662,279 | breaks | breaks |
-| L2, 1 × 1 | 732 | 3,858 | 522 | 3,426 |
-| L2, 1 × 2 | 9,384 | 19,374 | 8,592 | 18,054 |
-| L2, 2 × 1 | 1,956 | 16,368 | 1,440 | 15,324 |
-| L2, 2 × 2 | 28,032 | 67,992 | 25,584 | 63,504 |
-| L2, 3 × 1 | 3,720 | 43,566 | 2,790 | 41,694 |
-| L2, 3 × 2 | 56,184 | 152,628 | 51,216 | 143,244 |
-| L3, 1 × 2 | 18,549 | 19,589 | 17,501 | 18,889 |
-| L3, 1 × 3 | 48,569 | 31,577 | 47,255 | 30,869 |
-| L3, 1 × 4 | 106,175 | 39,064 | 103,853 | 38,356 |
-| L3, 2 × 2 | 56,280 | 54,908 | 53,396 | 52,996 |
-| L3, 2 × 3 | 166,150 | 100,376 | 162,250 | 98,432 |
-| L3, 2 × 7 | 5,410,520 | 264,739 | 5,361,236 | 262,747 |
-| L3, 3 × 2 | 112,155 | 104,891 | 106,679 | 101,263 |
-| L3, 3 × 3 | 343,171 | 197,927 | 335,425 | 194,243 |
-| L3, 3 × 10 | 156,033,293 | 940,702 | 155,257,367 | 936,850 |
+| L1, 1 × 3 | 2,140 | 3,907 | breaks | breaks |
+| L1, 2 × 6 | 34,060 | 57,971 | breaks | breaks |
+| L1, 3 × 9 | 398,620 | 662,299 | breaks | breaks |
+| L2, 1 × 1 | 732 | 3,882 | 522 | 3,450 |
+| L2, 1 × 2 | 9,384 | 19,518 | 8,592 | 18,198 |
+| L2, 2 × 1 | 1,956 | 16,392 | 1,440 | 15,348 |
+| L2, 2 × 2 | 28,032 | 68,136 | 25,584 | 63,648 |
+| L2, 3 × 1 | 3,720 | 43,590 | 2,790 | 41,718 |
+| L2, 3 × 2 | 56,184 | 152,772 | 51,216 | 143,388 |
+| L3, 1 × 2 | 18,549 | 19,676 | 17,501 | 18,976 |
+| L3, 1 × 3 | 48,569 | 31,720 | 47,255 | 31,012 |
+| L3, 1 × 4 | 106,175 | 39,235 | 103,853 | 38,527 |
+| L3, 2 × 2 | 56,280 | 54,995 | 53,396 | 53,083 |
+| L3, 2 × 3 | 166,150 | 100,519 | 162,250 | 98,575 |
+| L3, 2 × 7 | 5,410,520 | 265,078 | 5,361,236 | 263,086 |
+| L3, 3 × 2 | 112,155 | 104,978 | 106,679 | 101,350 |
+| L3, 3 × 3 | 343,171 | 198,070 | 335,425 | 194,386 |
+| L3, 3 × 10 | 156,033,293 | 941,209 | 155,257,367 | 937,357 |
+| Trial, 1 × 2 | 52,424 | 51,125 | 49,580 | 49,221 |
+| Trial, 1 × 3 | 139,136 | 83,716 | 135,248 | 81,796 |
+| Trial, 1 × 7 | 3,374,130 | 159,770 | 3,324,882 | 157,850 |
+| Trial, 2 × 2 | 180,050 | 158,109 | 171,266 | 152,269 |
+| Trial, 2 × 3 | 535,546 | 288,340 | 522,706 | 282,436 |
+| Trial, 3 × 2 | 380,252 | 318,521 | 362,504 | 306,729 |
+| Trial, 3 × 3 | 1,169,308 | 597,900 | 1,142,476 | 585,996 |
 
-The model in Python goes through the same 54 cases. It finds the same number of states in each of
+The model in Python goes through the same 75 cases. It finds the same number of states in each of
 these, and the same verdicts and numbers of cuts in the next table.
 
 ## When a layout breaks
@@ -97,17 +104,47 @@ complete images. It is the same for images of one, two and three sectors.
 | L1 under C3 | 1 | 1 | 1 |
 | L2 under C3 | never | 1 | 1 |
 | L3 under C3 | never | 1 | 1 |
+| Trial under C3 | never | 1 | 1 |
 
 The runs in [`counterexamples/`](../counterexamples) show the first and the last column step by step.
 Both programs replay them.
+
+## The lowest version that may run
+
+`Floor` has a search of its own in both programs, and they find the same. At every power-on the device
+reads the version and then raises it to 1, 2 or 3, or does not. The last column is the smallest number
+of cuts until a read gives less than one before it.
+
+| Contract | Units in a sector | States | Cuts | The version goes down after |
+|---|---:|---:|---:|---|
+| C1 | 2 | 276 | 15,238 | never |
+| C1 | 3 | 444 | 34,534 | never |
+| C2 | 2 | 276 | 15,238 | never |
+| C2 | 3 | 444 | 34,534 | never |
+| C3 | 2 | not counted | not counted | 1 cut |
+| C3 | 3 | not counted | not counted | 1 cut |
+
+If `Trial` and `Floor` are used together, it matters when the number is raised, and to which version.
+[layouts.md](layouts.md#the-lowest-version-that-may-run) has the right way. The model in Python goes
+through every life with two images of any version from 1 to 3, call by call. The last columns say after
+how many cuts no image may run any more, and after how many one runs that is older than one that was
+kept.
+
+| What the boot loader does with the number | Nothing may run | An older one runs |
+|---|---|---|
+| Raise it to the image that is kept | never | never |
+| Raise it to the image that is about to start | 0 cuts | never |
+| Raise it only if nothing is on trial | never | 0 cuts |
+| Let the new image raise it before it confirms | 1 cut | never |
+| Start every image | never | 0 cuts |
 
 ## Erases and program steps
 
 These are counted on the compiled code, for images of 32 sectors with 256 units in
 each. An update is a request and a boot that carries it out, both without a cut, on a device that was
 updated before. For the data sectors it needs 96 erases and 24,576 program
-steps, and a boot after a cut needs 1 and 256. This is the same in all three
-layouts. The marks come on top:
+steps, and a boot after a cut needs 1 and 256. This is the same in all
+layouts. A trial that goes back needs 192 and 49,152. The marks come on top:
 
 | Case | Erases | Program steps |
 |---|---:|---:|
@@ -117,6 +154,9 @@ layouts. The marks come on top:
 | L2, a boot after a cut | 1 | 1 |
 | L3, one update | 4 | 99 |
 | L3, a boot after a cut | 2 | 3 |
+| Trial, one update | 6 | 100 |
+| Trial, a boot after a cut | 2 | 3 |
+| Trial, if it goes back | 6 | 196 |
 
 The cut comes at the end of the last copy, before its mark is set. All that is
 left for the next boot is this copy, and what it needs to get going again. After
@@ -124,32 +164,38 @@ a cut at another place it also makes the copies that are still missing, for the
 price that they have in an update. This boot of L3 turns the pointer to log 1.
 One that turns it back to log 0 needs one program step less.
 
+A trial is confirmed, which is part of its price here. If it goes back, the
+price is that of the request and of two boots. In both cases every second trial
+takes one program step more or less to turn the pointer.
+
 ## Size on two instruction sets
 
-Bytes of code for a boot, and of routines that the compiler adds, such as copies in RAM and divisions.
-The two targets are `riscv32imc-unknown-none-elf` (RISC-V) and `thumbv6m-none-eabi` (Thumb). The
-programs have units of four bytes and slots that the compiler knows, and it was told to save space.
-`make firmware` prints the same numbers, and it fails if a function that can panic is left. These
-programs are built and never run.
+Bytes of code for a boot, for a trial with the confirmation, and of routines that the compiler adds,
+such as copies in RAM and divisions. The two targets are `riscv32imc-unknown-none-elf` (RISC-V) and
+`thumbv6m-none-eabi` (Thumb). The programs have units of four bytes and slots that the compiler knows,
+and it was told to save space. None of them has a `Floor`. `make firmware` prints the same numbers, and
+it fails if a function that can panic is left. These programs are built and never run.
 
-| Target | L1 | L2 | L3 |
-|---|---:|---:|---:|
-| RISC-V, code | 358 | 842 | 932 |
-| RISC-V, added | 0 | 0 | 398 |
-| RISC-V, sum | 358 | 842 | 1,330 |
-| Thumb, code | 292 | 688 | 784 |
-| Thumb, added | 438 | 472 | 986 |
-| Thumb, sum | 730 | 1,160 | 1,770 |
+| Target | L1 | L2 | L3 | Trial |
+|---|---:|---:|---:|---:|
+| RISC-V, code | 358 | 842 | 932 | 1,174 |
+| RISC-V, added | 0 | 0 | 398 | 398 |
+| RISC-V, sum | 358 | 842 | 1,330 | 1,572 |
+| Thumb, code | 292 | 688 | 784 | 982 |
+| Thumb, added | 438 | 472 | 986 | 986 |
+| Thumb, sum | 730 | 1,160 | 1,770 | 1,968 |
 
 ## Lines
 
-| What | Lines |
-|---|---:|
-| Rust code that a normal build compiles, with all three layouts | 406 |
-| Definitions, statements and stories that a reader has to trust, see [proof.md](proof.md) | 479 |
-| All other statements and proofs, with the tests of the definitions in `src/witness.rs` | 2,232 |
-| Definitions and statements of the [theorems about any code](proof.md#why-no-code-survives-unsteady-reads), also to be trusted | 166 |
-| Their proofs, with a test of the definitions | 1,192 |
+| | The swap | `Trial` and `Floor` | [Any code](proof.md#why-no-code-survives-unsteady-reads) |
+|---|---:|---:|---:|
+| Rust code that a normal build compiles | 419 | 126 | |
+| To be trusted: definitions, statements and stories, see [proof.md](proof.md) | 479 | 451 | 166 |
+| All other statements and proofs | 2,828 | 1,204 | 1,192 |
+
+The first column has everything but the files of the other two: the model of flash, the three layouts,
+and the tests of the definitions in `src/witness.rs`, also those for trials. The second one counts what
+the four files of `Trial` and `Floor` add, and the third one the theorems about any code.
 
 What is marked as trusted counts in the second row, also the few lines of it that a build compiles.
 Comments, empty lines, imports, attributes, lines with `mod`, the first and last lines of traits,
@@ -159,14 +205,14 @@ for a part of what stands beside them, and these few are counted.
 
 ## Time
 
-Measured on 24 December 2026 on a virtual machine with two cores of an Intel Xeon at 2.1 GHz. No check
-compares these numbers.
+Measured on 29 and 30 December 2026 on a virtual machine with two cores of an Intel Xeon at 2.6 GHz. No
+check compares these numbers.
 
 | What | Seconds |
 |---|---:|
-| Verus, which reports `182 verified, 0 errors` | 25 |
-| The search on the compiled code, all 54 cases | 130 |
-| The model in Python, the same 54 cases | 55 |
+| Verus, which reports `249 verified, 0 errors` | 37 |
+| The search on the compiled code, all 75 cases | 146 |
+| The model in Python, the same 75 cases | 109 |
 
 The model is faster because it works out what the program does only once for each content of the marks.
 The other search runs the library for each content of the images as well.

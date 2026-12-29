@@ -17,7 +17,8 @@ of `src/` and refuses
   method that belongs to a type before one that a trait gives to it. So one that the compiler does not
   know could hide one that it knows,
 - traits that are not in the fourth list, since a method of `vstd` could hide one of theirs,
-- characters outside of ASCII, since Rust takes some of them for blanks,
+- all characters but printable ASCII and the line feed. Rust takes some of them for blanks, and Python
+  takes some for the end of a line where Rust does not,
 - links, since it would not follow them, and files that do not end in `.rs`.
 
 It also looks at the build. The compiler has to start from the same file as Verus and to be the Rust that
@@ -26,6 +27,7 @@ knows.
 """
 import re
 import sys
+import textwrap
 import tomllib
 from pathlib import Path
 
@@ -45,6 +47,24 @@ TRUSTED = {
         "pub ghost struct Day",
         "pub open spec fn leads_to",
         "the head of pub fn any_life",
+    ],
+    "trial_theorems.rs": [
+        "the head of pub fn one_trial",
+        "pub struct Wish",
+        "pub ghost struct Moment",
+        "pub open spec fn next_boot",
+        "pub open spec fn is_right",
+        "pub open spec fn wish_at",
+        "pub open spec fn is_a_life",
+        "the head of pub fn any_trials",
+        "pub struct Places",
+        "impl Places",
+        "pub open spec fn version",
+        "pub open spec fn version_in_a",
+        "pub open spec fn may_run",
+        "the head of pub fn any_updates",
+        "pub ghost struct Start",
+        "the head of pub fn whatever_is_written",
     ],
     "unsteady.rs": [
         "pub ghost enum Reads",
@@ -73,11 +93,14 @@ ONLY_FOR_THE_PROVER = {
         "mod lemmas",
         "mod model",
         "mod theorems",
+        "mod trial_lemmas",
+        "mod trial_theorems",
         "mod unsteady",
         "mod votes",
         "mod witness",
     ],
     "swap.rs": ["pub struct Meaning", "impl Meaning"],
+    "trial.rs": ["pub enum Phase", "pub struct Meant"],
 }
 
 # All types and all methods in the modules for the prover alone. The methods are for these types only, and
@@ -96,6 +119,15 @@ OF_THE_PROVER = {
     ],
     "calm.rs": [],
     "theorems.rs": ["enum Layout", "impl Layout", "enum Request", "struct Day"],
+    "trial_lemmas.rs": [],
+    "trial_theorems.rs": [
+        "struct Wish",
+        "struct Moment",
+        "struct Places",
+        "impl Places",
+        "struct Start",
+        "struct Found",
+    ],
     "unsteady.rs": [
         "enum Reads",
         "struct Step",
@@ -123,7 +155,7 @@ SHORTCUTS = re.compile(r"\b(assume\w*|admit\w*|axiom\w*|uninterp|unimplemented|t
 MARK = r"(?:cfg_attr\(verus_only, )?verus::trusted(?:\(spec\))?\)?"
 HARMLESS = re.compile(
     rf"trigger\b.*|derive\([\w, ]*\)|no_std|forbid\(unsafe_code\)|cfg\(verus_only\)|{MARK}"
-    r"|verifier::(opaque|type_invariant|reject_recursive_types\(\w+\))"
+    r"|verifier::(opaque|type_invariant|reject_recursive_types\(\w+\)|rlimit\(\d+\))"
 )
 # A word with a `!` behind it is a macro, also if there is a blank or a new line between the two. In
 # front of some words of the language the `!` means "not".
@@ -132,7 +164,9 @@ MACROS = re.compile(rf"\b(?!(?:verus|seq|set|iset)!|(?:{NOT})\b)\w+\s*!(?!=)|\bc
 RENAMED = re.compile(r"\buse\b[^;]*\bas\b[^;]*;")
 ATTRIBUTE = re.compile(r"#!?\[([^\[\]]*(?:\[[^\]]*\][^\[\]]*)*)\]")
 # What may stand outside of `verus!`: attributes, modules and imports.
-OUTSIDE = re.compile(r"#!?\[[^\[\]]*\]|(pub )?mod \w+;|(pub )?use [\w:{}, *]+;|extern crate \w+;")
+OUTSIDE = re.compile(
+    r"#!?\[[^\[\]]*\]|(pub(\(crate\))? )?mod \w+;|(pub )?use [\w:{}, *]+;|extern crate \w+;"
+)
 
 # What makes a type or gives it methods, also within a function, and the head of an `impl`.
 TYPE = re.compile(r"\b(?:struct|enum|union|type|mod)\s+\w+|\bimpl\b[^{]*")
@@ -276,8 +310,8 @@ def main() -> None:
     names = {item.split()[-1] for items in OF_THE_PROVER.values() for item in items} - {"Error"}
     for path in sorted(SOURCE.rglob("*.rs")):
         name = path.relative_to(SOURCE).as_posix()
-        if not path.read_text().isascii():
-            problems.append(f"src/{name}: a character outside of ASCII")
+        if re.search(rb"[^\n -~]", path.read_bytes()):
+            problems.append(f"src/{name}: a character that is not printable ASCII")
         text = without_comments(path.read_text())
         if name == "prelude.rs":
             if text.split() != PRELUDE.split():
@@ -303,7 +337,8 @@ def main() -> None:
         sys.exit("\n".join(problems))
     print("Verus cannot tell whether these parts say the right thing. A reader has to judge them:")
     for name, items in trusted.items():
-        print(f"  src/{name}: {', '.join(items)}")
+        words = f"src/{name}: {', '.join(items)}"
+        print(textwrap.fill(words, 100, initial_indent="  ", subsequent_indent="    "))
     print("Nothing else is marked as trusted. No proof is cut short, and no code was found that the")
     print("compiler and Verus would see differently.")
     print("docs/proof.md lists what else has to be trusted.")

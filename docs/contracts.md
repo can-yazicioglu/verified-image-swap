@@ -54,10 +54,12 @@ not need any of that.
 
 Where a layout holds, the library never copies a unit that was cut while it worked. It erases every
 sector before it fills it, and as long as the marks are right, it reads only complete copies. So only
-the marks have to cope with half-finished units, and only they need steady reads. This is not proved. A
-test of the model goes through it for small images. If a part does not keep the first promise, its
-marks can still lie in another memory that does, such as FRAM, with a driver that maps their sectors to
-it. Cuts while the application writes to slot B are a matter for the [application](#a-new-image).
+the marks have to cope with half-finished units, and only they need steady reads. This is proved as
+well, for images that have no such unit when the swap is asked for (`images_are_whole` in
+[`src/swap.rs`](../src/swap.rs) and [`src/trial.rs`](../src/trial.rs)). If a part does not keep the
+first promise, its marks can still lie in another memory that does, such as FRAM, with a driver that
+maps their sectors to it. Cuts while the application writes to slot B are a matter for the
+[application](#a-new-image).
 
 ## What manuals say
 
@@ -119,7 +121,8 @@ So none of the six manuals promises everything that C1 or C2 asks for. In detail
   reset, and do not limit this to the unit or the page that was being worked on [1, 3]. For the L4 the
   application note of ST does limit it [8]. The application note on NOR flash gives a reason for damage
   elsewhere: cells that were erased too far leak. With a very low probability other cells in the same
-  physical block are then read wrong, until the erase has been repeated [7].
+  physical block are then read wrong, until the erase has been repeated [7]. If a request was cut in an
+  erase and does not count, the library does not repeat this erase before the next request.
 - **The cut itself.** Two manuals put a loss of the supply during an operation outside the allowed
   operating conditions [4, 6].
 
@@ -171,8 +174,8 @@ These are the points that came up here. A real part can ask for more.
 
 ### The dependency
 
-The crate `image_swap` comes from the package `verified-image-swap`, which is not on crates.io. These
-lines in `Cargo.toml` bring it in:
+The crate `image_swap` comes from the package `verified-image-swap`, which is not on crates.io. It was
+built and proved with Rust 1.100.1. These lines in `Cargo.toml` bring it in:
 
 ```toml
 [dependencies.verified-image-swap]
@@ -208,13 +211,15 @@ swap.request(&mut flash)?;
 
 ### The driver
 
-`erase` and `program` return `Ok` only when the operation is complete, not when it has begun. A step
-that fails is not repeated in the driver, because C2 allows one attempt only. While a call of the
-library runs, nothing else writes to the flash. A boot makes all copies that are left in one call, so a
-watchdog that runs has to be fed in the driver. `read` has to show the flash itself. Where a cache can
-still hold what was there before an erase or a program step, the driver clears it [1, 3, 4]. A separate
-flash chip can go on with a step when only the processor is reset. So the driver waits until the chip
-is ready before the first read, as the one in Zephyr does [50].
+`erase` and `program` return `Ok` only when the operation is complete, not when it has begun. If its
+power-fail comparator is on, the nRF52840 writes nothing while the supply is low [5], so there the
+driver has to look whether the step was done. A step that fails is not repeated in the driver, because
+C2 allows one attempt only. While a call of the library runs, nothing else writes to the flash. A boot
+makes all copies that are left in one call, so a watchdog that runs has to be fed in the driver. `read`
+has to show the flash itself. Where a cache can still hold what was there before an erase or a program
+step, the driver clears it [1, 3, 4]. A separate flash chip can go on with a step when only the
+processor is reset. So the driver waits until the chip is ready before the first read, as the one in
+Zephyr does [50].
 
 The library takes a unit that reads as all ones for erased. If an erase sets the bits of a part to
 zeros, the driver inverts everything that it reads and writes. The data flash of the RA6M4 can show
@@ -222,7 +227,9 @@ anything after an erase [4]. There the driver always has to ask the chip whether
 to return all ones if it is.
 
 After a system reset that cut an erase or a program step, the STM32U5 wants the same page erased before
-any other step [2]. No layout does this in every case. So such a reset is not covered.
+any other step [2]. With L2 the driver can do this before the first call of the library, because
+nothing else of value stands in this page. With L1, L3 and `Trial` other marks would go with it, so
+there such a reset is not covered.
 
 ### Check bits
 
@@ -256,8 +263,14 @@ this, and one of its remedies is to hold the chip in reset, for example with the
 
 The factory, the boot loader and the application have to name the same slots, the same layout with the
 same sectors for the marks in the same order, and units of the same size. They also need versions of
-the library that keep the marks in the same way, as 1.0.0 and this one do. Nothing in the flash says
-what the others have named.
+the library that keep the marks in the same way, as 1.0.0 and this one do. Nothing in the flash
+says what the others have named.
+
+`Swap` and `Trial` do not mix either. What a finished swap leaves in the marks looks to `Trial` like an
+image on trial, and its first boot would bring the old image back. A `format` in the same sectors is no
+way out, because a cut in it can cost an image. So a device that changes from `Swap` to `Trial` needs
+three other sectors for the marks of `Trial`. `format` has to get through there while no swap is due,
+and before the new boot loader runs for the first time.
 
 ### The factory
 
@@ -266,12 +279,14 @@ whether it did, because what a cut leaves behind can look like a swap that is du
 until it returns without an error, as in the two theorems. After that it must not run again. If it was
 cut, the next boot could take what is left for a swap, and if a swap was due, it would be forgotten. In
 both cases slot A can hold parts of both images for good. A chip that was only erased is no substitute:
-with L2 each request then returns without an error, and nothing is ever swapped.
+with L2 each request then returns without an error, and nothing is ever swapped. `Floor` has a `format`
+of its own. Without it the lowest version can be any number, and then no image may run. A second one
+sets it back to 0.
 
 ### An error
 
-After an error of `format`, `boot` or `request` the device restarts, as after a power cut. If it was
-the boot, slot A can hold parts of both images. So the boot loader must not start it, and the next boot
+After an error of any function of the library the device restarts, as after a power cut. If it was the
+boot, slot A can hold parts of both images. So the boot loader must not start it, and the next boot
 goes on.
 
 ### A new image
@@ -284,12 +299,82 @@ if it reads right. From the request on it leaves both slots alone until the next
 to slot A, to the scratch sector or to the marks. The library has no part in this. Its promises hold
 for whatever the slots contain when the request is made.
 
+With `Trial` the application also waits until its own confirmation has got through. Until then slot B
+holds the old image, the only one to go back to.
+
 ### A request that was cut
 
 It counts in full or not at all, and the next boot may already have carried it out. What that boot
 returns does not settle it, because it can be cut as well, right after its last mark. An application
 that simply asks again can bring the old image back. So it first looks at the image that runs, for
 example at its version, and asks only if the new one still waits in slot B.
+
+With `Trial` an image that has failed waits there as well. So the application counts the trials of each
+image in flash, before it asks, and gives up after a few. Otherwise an image that never works is tried
+for ever. That `boot` has returned `WentBack` is not enough to go by, because a cut can take this
+answer away.
+
+### A new image on trial
+
+With `Trial` in place of `Swap` the new image has to call `confirm` as soon as it knows that it works,
+and before that it must not change anything that the old one needs. What counts as working is for the
+application to say. Until the confirmation has returned without an error, the next boot may bring the
+old image back. A power cut looks the same to the device as a crash. An image that hangs is only found
+out by a watchdog, which the boot loader starts before it starts an image on trial. One that goes on
+and never confirms itself needs a limit of time. As long as it has not confirmed itself, its `request`
+returns without an error and changes nothing.
+
+These are the calls, together with the [lowest version that may
+run](layouts.md#the-lowest-version-that-may-run):
+
+```rust
+use image_swap::{Floor, Trial, Tried};
+
+let trial = Trial::new(&flash, slots, [29, 30], 31)
+    .ok_or(Error::Sectors)?;
+// Three sectors that nothing else uses
+let floor = Floor::new(&flash, [32, 33], 34)
+    .ok_or(Error::Sectors)?;
+
+// Factory, until both get through
+trial.format(&mut flash)?;
+floor.format(&mut flash)?;
+
+// Boot loader, at each power-on. The function
+// version_in is your own. It checks the image in
+// this slot, and a bad one has no version
+let tried = trial.boot(&mut flash)?;
+let in_a = version_in(&mut flash, slots.a)?;
+let kept = match tried {
+    Tried::OnTrial => {
+        version_in(&mut flash, slots.b)?
+    }
+    _ => in_a,
+};
+// If the old image has gone bad, the new one
+// can still start
+if let Some(version) = kept {
+    floor.raise(&mut flash, version)?;
+}
+if let Some(version) = in_a {
+    if floor.allows(&mut flash, version)? {
+        start(slots.a);
+    }
+}
+restart();
+
+// Application, once it knows that it works.
+// Without a trial this changes nothing
+trial.confirm(&mut flash)?;
+// Now slot B is free for the next image. Once it
+// is complete there
+trial.request(&mut flash)?;
+```
+
+`Floor` cannot see whether something else uses its three sectors. The other two check only their own.
+It can be used with `Swap` as well. But there no old image comes back, so the application has to ask
+`allows` about a new image before it asks for the swap, or nothing may start any more. The largest
+version is 4,294,967,294 (`Floor::LARGEST`). An image with the one number above it never starts.
 
 ### Wear
 
@@ -299,15 +384,17 @@ for 156 swaps. The marks can wear out before it. L2 spreads one erase for each c
 so each of them gets slightly more than the scratch sector. L3 erases its pointer twice for each swap,
 once more for each boot after a cut, and once more for each further log that it has to open. Without
 cuts and with room for all marks in one log this is more than the scratch sector gets only if an image
-has a single sector.
+has a single sector. `Trial` erases the pointer three times for each trial. If the old image comes
+back, the scratch sector is erased twice for each sector of an image.
 
 ### Sizes
 
 All sectors have the same size. A unit is what one call of `program` writes, and it can consist of
 several pieces of the part. With L1 one sector has to hold three units for each sector of an image. L2
 and L3 fit images of any size. They store numbers, so their units need at least four bytes, and L3
-needs at least two units in a sector. The functions `with_...` return `None` if the sectors do not fit.
-A `Swap` has to come from one of them, because the proofs count on what they check.
+needs at least two units in a sector. The functions `with_...` and the `new` of `Trial` and `Floor`
+return `None` if the sectors do not fit. A `Swap`, a `Trial` and a `Floor` have to come from them,
+because the proofs count on what they check.
 
 ## Testing a part
 

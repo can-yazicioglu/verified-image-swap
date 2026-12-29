@@ -4,7 +4,7 @@ use crate::content::Unit;
 use crate::flash::{Event, Fate, NoCuts, SimFlash, Stop};
 use crate::places::{Places, Sector};
 use image_swap::marks::Marks;
-use image_swap::{Boot, Slots, Swap};
+use image_swap::{Boot, Slots, Swap, Trial, Tried};
 use std::cell::Cell;
 use std::fmt;
 use std::panic::{catch_unwind, set_hook, take_hook, AssertUnwindSafe};
@@ -14,8 +14,12 @@ use std::sync::Once;
 /// that is known to be wrong.
 pub trait Program {
     fn format(&self, flash: &mut SimFlash) -> Result<(), Stop>;
-    fn boot(&self, flash: &mut SimFlash) -> Result<Boot, Stop>;
+    fn boot(&self, flash: &mut SimFlash) -> Result<Reply, Stop>;
     fn request(&self, flash: &mut SimFlash) -> Result<(), Stop>;
+    /// Only a trial can be confirmed.
+    fn confirm(&self, _flash: &mut SimFlash) -> Result<(), Stop> {
+        Ok(())
+    }
 }
 
 impl<M: Marks<4>> Program for Swap<4, M> {
@@ -23,12 +27,37 @@ impl<M: Marks<4>> Program for Swap<4, M> {
         Swap::format(self, flash)
     }
 
-    fn boot(&self, flash: &mut SimFlash) -> Result<Boot, Stop> {
-        Swap::boot(self, flash)
+    fn boot(&self, flash: &mut SimFlash) -> Result<Reply, Stop> {
+        Ok(match Swap::boot(self, flash)? {
+            Boot::NothingToDo => Reply::NothingToDo,
+            Boot::Swapped => Reply::Swapped,
+        })
     }
 
     fn request(&self, flash: &mut SimFlash) -> Result<(), Stop> {
         Swap::request(self, flash)
+    }
+}
+
+impl Program for Trial<4> {
+    fn format(&self, flash: &mut SimFlash) -> Result<(), Stop> {
+        Trial::format(self, flash)
+    }
+
+    fn boot(&self, flash: &mut SimFlash) -> Result<Reply, Stop> {
+        Ok(match Trial::boot(self, flash)? {
+            Tried::NothingToDo => Reply::NothingToDo,
+            Tried::OnTrial => Reply::OnTrial,
+            Tried::WentBack => Reply::WentBack,
+        })
+    }
+
+    fn request(&self, flash: &mut SimFlash) -> Result<(), Stop> {
+        Trial::request(self, flash)
+    }
+
+    fn confirm(&self, flash: &mut SimFlash) -> Result<(), Stop> {
+        Trial::confirm(self, flash)
     }
 }
 
@@ -48,9 +77,12 @@ pub fn library(places: &Places) -> Box<dyn Program> {
             let records = [0, 1, 2].map(|j| number(Sector::R(j)));
             Box::new(Swap::with_rotating_records(flash, slots, records).expect(fits))
         }
-        Layout::L3 => {
+        Layout::L3 | Layout::Trial => {
             let (logs, pointer) = ([0, 1].map(|c| number(Sector::G(c))), number(Sector::H));
-            Box::new(Swap::with_two_logs(flash, slots, logs, pointer).expect(fits))
+            match places.case.layout {
+                Layout::Trial => Box::new(Trial::new(flash, slots, logs, pointer).expect(fits)),
+                _ => Box::new(Swap::with_two_logs(flash, slots, logs, pointer).expect(fits)),
+            }
         }
     }
 }
@@ -70,6 +102,8 @@ pub enum Call {
     Boot,
     /// The application asks for a swap.
     Ask,
+    /// The new image says that it works.
+    Confirm,
 }
 
 /// What a call returns that gets through.
@@ -81,6 +115,11 @@ pub enum Reply {
     /// single step counts as `AlreadyDue`.
     AlreadyDue,
     Asked,
+    OnTrial,
+    WentBack,
+    /// As with requests: this confirmation returned without a single step.
+    NoTrial,
+    Confirmed,
 }
 
 /// A failure that has nothing to do with the images or with the contract.
@@ -95,6 +134,8 @@ pub enum Fault {
     WorkWhileIdle,
     /// A request was turned down although nothing was due.
     RequestRefused,
+    /// Another answer that does not fit what is due.
+    WrongReply(Call, Reply),
     /// The library went on after the flash had returned an error, or did not pass it on.
     IgnoredStop,
     Endless,
@@ -102,9 +143,17 @@ pub enum Fault {
 }
 
 impl Fault {
+    /// A call has given an answer that does not fit what is due.
+    pub fn wrong_reply(call: Call, reply: Reply) -> Fault {
+        match reply {
+            Reply::AlreadyDue => Fault::RequestRefused,
+            _ => Fault::WrongReply(call, reply),
+        }
+    }
+
     /// Whether this is wrong on any flash, whatever its contract is.
     pub fn is_always_wrong(&self) -> bool {
-        !matches!(self, Fault::WorkWhileIdle | Fault::RequestRefused)
+        !matches!(self, Fault::RequestRefused | Fault::WrongReply(..))
     }
 }
 
@@ -119,6 +168,7 @@ impl fmt::Display for Fault {
             }
             Fault::WorkWhileIdle => f.write_str("work in a boot that has nothing to do"),
             Fault::RequestRefused => f.write_str("a request is refused although nothing is due"),
+            Fault::WrongReply(call, reply) => write!(f, "{call} must not return {reply}"),
             Fault::IgnoredStop => f.write_str("the library does not stop after an error"),
             Fault::Endless => f.write_str("a call that does not end"),
             Fault::Panic(text) => write!(f, "panic: {text}"),
@@ -166,13 +216,14 @@ impl<'a> Device<'a> {
     /// Runs one call of the library on the present contents of the flash.
     pub fn call(&mut self, call: Call, fate: &mut dyn Fate) -> End {
         let result = self.run(fate, |program, flash| match call {
-            Call::Boot => program.boot(flash).map(|boot| match boot {
-                Boot::NothingToDo => Reply::NothingToDo,
-                Boot::Swapped => Reply::Swapped,
-            }),
+            Call::Boot => program.boot(flash),
             Call::Ask => program.request(flash).map(|()| match flash.steps() {
                 0 => Reply::AlreadyDue,
                 _ => Reply::Asked,
+            }),
+            Call::Confirm => program.confirm(flash).map(|()| match flash.steps() {
+                0 => Reply::NoTrial,
+                _ => Reply::Confirmed,
             }),
         });
         let mut events = self.events.iter();

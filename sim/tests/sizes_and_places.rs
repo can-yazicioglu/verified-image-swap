@@ -1,8 +1,8 @@
 //! What the search does not try: sectors that do not fit, marks that have no room, sector numbers close
 //! to 2^32, large images, a second request, garbage in all records of L2, a chip that refuses a second
-//! attempt, and the example in docs/contracts.md.
+//! attempt, a confirmation that comes too early or too late, and the example in docs/contracts.md.
 use image_swap::marks::Marks;
-use image_swap::{Boot, Flash, Slots, Swap};
+use image_swap::{Boot, Flash, Slots, Swap, Trial, Tried};
 use std::collections::{HashMap, HashSet};
 
 /// A flash of any size. A unit that is not in the map reads as erased.
@@ -39,12 +39,22 @@ impl Sparse {
         Ok(())
     }
 
-    /// Whether slot A holds the image that began in slot B, and the other way round.
-    fn is_exchanged(&self, slots: Slots) -> bool {
+    /// Whether each slot holds the image that it held at the beginning.
+    fn is_in_place(&self, slots: Slots) -> bool {
         (0..slots.len).all(|i| {
             let held = |slot: u32| self.programmed.get(&(slot + i, 0)).copied();
-            held(slots.a) == Some((2 * i + 2).to_le_bytes())
-                && held(slots.b) == Some((2 * i + 1).to_le_bytes())
+            held(slots.a) == Some((2 * i + 1).to_le_bytes())
+                && held(slots.b) == Some((2 * i + 2).to_le_bytes())
+        })
+    }
+
+    /// Whether slot A holds the image that began in slot B, and the other way round.
+    fn is_exchanged(&self, slots: Slots) -> bool {
+        let Slots { a, b, .. } = slots;
+        self.is_in_place(Slots {
+            a: b,
+            b: a,
+            ..slots
         })
     }
 }
@@ -107,9 +117,11 @@ fn check_places(flash: &Sparse, slots: Slots, [x, y, z]: [u32; 3]) -> usize {
     let l1 = Swap::with_flag_and_marks(flash, slots, x, y).is_some();
     let l2 = Swap::with_rotating_records(flash, slots, [x, y, z]).is_some();
     let l3 = Swap::with_two_logs(flash, slots, [x, y], z).is_some();
+    let trial = Trial::new(flash, slots, [x, y], z).is_some();
     assert_eq!(l1, fits_two, "L1 {slots:?} {x} {y}");
     assert_eq!(l2, fits_three, "L2 {slots:?} {x} {y} {z}");
     assert_eq!(l3, fits_three, "L3 {slots:?} {x} {y} {z}");
+    assert_eq!(trial, fits_three, "Trial {slots:?} {x} {y} {z}");
     usize::from(fits_two) + 2 * usize::from(fits_three)
 }
 
@@ -204,6 +216,7 @@ fn sector_numbers_close_to_the_largest_one_do_not_overflow() {
                 } else {
                     let slots = slots(a, b, last - 8, len);
                     assert!(Swap::with_two_logs(&flash, slots, [last - 9, 9], 10).is_none());
+                    assert!(Trial::new(&flash, slots, [last - 9, 9], 10).is_none());
                     assert!(
                         Swap::with_rotating_records(&flash, slots, [last - 9, 9, 10]).is_none()
                     );
@@ -245,6 +258,49 @@ fn a_second_request_changes_nothing() {
         &Swap::with_two_logs(&start, slots, [5, 6], 7).unwrap(),
         &start,
     );
+}
+
+/// A confirmation can come at any time, also after a boot that was cut. It must not end a swap or a
+/// way back that is under way.
+#[test]
+fn a_confirmation_in_the_middle_changes_nothing() {
+    let slots = slots(2, 0, 4, 2);
+    let mut flash = Sparse::with_images(8, 5, slots);
+    let trial = Trial::new(&flash, slots, [5, 6], 7).unwrap();
+    trial.format(&mut flash).unwrap();
+    let mut confirmations = Vec::new();
+    let mut confirm = |flash: &Sparse| {
+        let mut confirmed = flash.clone();
+        trial.confirm(&mut confirmed).unwrap();
+        let has_ended = confirmed != *flash;
+        confirmations.push(has_ended);
+        if has_ended {
+            assert!(confirmed.is_exchanged(slots));
+        }
+        // What has not ended goes on: the exchange, if there is one, and the way back.
+        while trial.boot(&mut confirmed) == Ok(Tried::OnTrial) {}
+        assert_eq!(confirmed.is_exchanged(slots), has_ended);
+        assert_eq!(confirmed.is_in_place(slots), !has_ended);
+    };
+    confirm(&flash);
+    trial.request(&mut flash).unwrap();
+    for end in [Tried::OnTrial, Tried::WentBack] {
+        for steps in 0.. {
+            let mut cut = flash.clone();
+            cut.steps_left = steps;
+            let booted = trial.boot(&mut cut);
+            cut.steps_left = u32::MAX;
+            confirm(&cut);
+            if booted.is_ok() {
+                assert_eq!(booted, Ok(end));
+                flash = cut;
+                break;
+            }
+        }
+    }
+    // It counts from the last mark of the exchange to the first mark of the way back.
+    let changes = confirmations.windows(2).filter(|two| two[0] != two[1]);
+    assert_eq!(changes.count(), 2);
 }
 
 /// Only unsteady reads can show such records, so the proofs leave them out.

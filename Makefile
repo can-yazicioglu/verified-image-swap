@@ -4,8 +4,8 @@
 # make firmware  the size on two instruction sets
 # make page      tests the web page and puts it into target/page
 # make lines     how much code and how much proof
-# make faults    plants every fault and sees which checks notice (most of an hour)
-# make results   makes all numbers, tables and figures again (about an hour on two cores)
+# make faults    plants every fault and sees which checks notice (more than two hours)
+# make results   makes all numbers, tables and figures again (about three hours on two cores)
 #
 # If there is a file for it in results/, a target compares what it finds with that file and fails if it
 # is not the same (for the demo `make check` does this). Only `make results` writes these files.

@@ -77,14 +77,19 @@ impl Search<'_> {
     ) -> (Vec<Line>, State) {
         let mut boots = Runs::new(Call::Boot, state);
         while let Some(boot) = self.next_run(&mut boots).expect(NO_LOOK) {
-            if let Some(found) = self.lines_to_cut(Call::Boot, due, to).filter(|_| is_cut) {
+            let after_cut = due.map(|due| due.after_cut(Call::Boot));
+            if let Some(found) = self
+                .lines_to_cut(Call::Boot, after_cut, to)
+                .filter(|_| is_cut)
+            {
                 return found;
             }
             let Some(reply) = boot.reply else {
                 continue;
             };
             let mut lines = self.lines_to_reply(Call::Boot, reply);
-            let due = due.and(self.order(boot.after)).map(Due::at_rest);
+            let order = self.order(boot.after);
+            let due = due.and_then(|due| Some(due.after_boot(reply, order?)));
             if let Some((more, state)) = self.lines_after_boot(boot.after, due, to, is_cut) {
                 lines.extend(more);
                 return (lines, state);
@@ -100,7 +105,7 @@ impl Search<'_> {
         unreachable!("the search has found a way");
     }
 
-    /// The same for what the application does after a boot: it asks for a swap, or it does not.
+    /// The same for what the application does after a boot: one of its calls, or nothing.
     fn lines_after_boot(
         &mut self,
         state: State,
@@ -111,18 +116,20 @@ impl Search<'_> {
         if !is_cut && self.is_same(to, state, due) {
             return Some((Vec::new(), state));
         }
-        let mut asks = Runs::new(Call::Ask, state);
-        while let Some(ask) = self.next_run(&mut asks).expect(NO_LOOK) {
-            let cut = self.lines_to_cut(Call::Ask, due.map(Due::after_cut), to);
-            if let Some(found) = cut.filter(|_| is_cut) {
-                return Some(found);
-            }
-            let Some(reply) = ask.reply else {
-                continue;
-            };
-            let due = due.map(|due| due.after(reply));
-            if !is_cut && self.is_same(to, ask.after, due) {
-                return Some((self.lines_to_reply(Call::Ask, reply), ask.after));
+        for &call in self.places.case.calls() {
+            let mut runs = Runs::new(call, state);
+            while let Some(run) = self.next_run(&mut runs).expect(NO_LOOK) {
+                let cut = self.lines_to_cut(call, due.map(|due| due.after_cut(call)), to);
+                if let Some(found) = cut.filter(|_| is_cut) {
+                    return Some(found);
+                }
+                let Some(reply) = run.reply else {
+                    continue;
+                };
+                let due = due.map(|due| due.after(call, reply));
+                if !is_cut && self.is_same(to, run.after, due) {
+                    return Some((self.lines_to_reply(call, reply), run.after));
+                }
             }
         }
         None
@@ -140,11 +147,13 @@ impl Search<'_> {
             };
             let mut lines = self.lines_to_reply(Call::Boot, reply);
             if failure == Failure::ForbiddenStep {
-                let mut asks = Runs::new(Call::Ask, boot.after);
-                while self.next_run(&mut asks).expect(NO_LOOK).is_some() {
-                    if let Some(more) = self.lines_to_forbidden(Call::Ask, failure) {
-                        lines.extend(more);
-                        return lines;
+                for &call in self.places.case.calls() {
+                    let mut runs = Runs::new(call, boot.after);
+                    while self.next_run(&mut runs).expect(NO_LOOK).is_some() {
+                        if let Some(more) = self.lines_to_forbidden(call, failure) {
+                            lines.extend(more);
+                            return lines;
+                        }
                     }
                 }
                 continue;

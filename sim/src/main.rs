@@ -4,7 +4,7 @@
 use power_cuts::explore::{cases, head, json, summary, Outcome};
 use power_cuts::replay::replay;
 use power_cuts::written::WrittenRun;
-use power_cuts::{cost, demo, files};
+use power_cuts::{cost, demo, files, floor};
 use std::io::{self, ErrorKind, IsTerminal, Write};
 use std::process::ExitCode;
 use std::{env, fs};
@@ -65,10 +65,17 @@ fn explore(options: &[&str]) -> Result<bool, String> {
         outcomes.push(outcome);
     }
     say(&summary(&outcomes))?;
-    if let Some(file) = file {
-        fs::write(file, json(&outcomes)).map_err(|error| format!("{file}: {error}"))?;
+    say(&format!("{}\n", floor::head()))?;
+    let versions = floor::search_all();
+    for found in &versions {
+        say(&format!("{}\n", found.row()))?;
     }
-    Ok(outcomes.iter().all(Outcome::is_as_expected))
+    if let Some(file) = file {
+        let text = json(&outcomes, &versions);
+        fs::write(file, text).map_err(|error| format!("{file}: {error}"))?;
+    }
+    let is_right = versions.iter().all(floor::Findings::is_as_expected);
+    Ok(is_right && outcomes.iter().all(Outcome::is_as_expected))
 }
 
 /// One line for each file. True if all of them come true.
@@ -76,9 +83,8 @@ fn replay_files(names: &[&str]) -> Result<bool, String> {
     let mut all_good = true;
     for name in names {
         let result = read(name).and_then(|text| {
-            let run = WrittenRun::parse(&text)?;
-            replay(&run)?;
-            Ok(run)
+            let run = WrittenRun::parse(&text).and_then(|run| replay(&run).map(|_| run));
+            run.map_err(|error| format!("{name}: DOES NOT HAPPEN. {error}"))
         });
         all_good &= result.is_ok();
         say(&match result {
@@ -90,7 +96,7 @@ fn replay_files(names: &[&str]) -> Result<bool, String> {
                     run.failure
                 )
             }
-            Err(error) => format!("{name}: DOES NOT HAPPEN. {error}\n"),
+            Err(error) => format!("{error}\n"),
         })?;
     }
     Ok(all_good)

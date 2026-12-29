@@ -145,6 +145,74 @@ ONES.
 - Reads: `load` reads as described. `request` and `resume` each read `H[0]` again to find the
   current log. `advance` reads nothing, it relies on what is in RAM since then.
 
+### Trial, a swap that has to be confirmed
+
+The marks are those of L3 with `6n` steps in place of `3n`, everywhere in the rules above. Step `k`
+with `k >= 3n` is the same copy as step `k - 3n`. So the first `3n` steps exchange the images, and the
+other `3n` exchange them again.
+```
+boot():
+    s = load()
+    if s is idle: return NOTHING_TO_DO            (no erase, no program step)
+    k = steps done
+    end = 3n if k < 3n, otherwise 6n
+    resume(k)
+    while k < end:
+        copy step k
+        advance(k)
+        k = k + 1
+    return ON_TRIAL if end = 3n, otherwise WENT_BACK
+
+ask():  as above
+
+confirm():
+    s = load()
+    if s is not due with exactly 3n steps done: return NO_TRIAL      (no erase, no program step)
+    open(6n)
+    return CONFIRMED
+```
+- `open(6n)` starts a log whose base says that all steps are done, which is idle. Before that,
+  `confirm` reads `H[0]` again to find the current log.
+
+### Floor, the lowest version that may run
+
+Three sectors of its own, also called `G[0], G[1], H`, with the rules of L3 and `2^32 - 1` in place of
+`3n`. The base is the version, and no mark is ever set.
+```
+get():
+    s = load()
+    return 0 if s is idle, otherwise the steps done
+
+allows(v):
+    return get() <= v <= 2^32 - 2
+
+raise(v):
+    if v = 2^32 - 1 or v <= get(): return         (no erase, no program step)
+    open(v)
+```
+- `format`: as in L3. The lowest version is then 0.
+- `2^32 - 1` is no version, because an erased sector reads like that.
+- `raise` reads `H[0]` again to find the current log.
+
+### Updates, how Trial and Floor work together
+
+The version of an image is the number in its first four bytes. This is one way to use the two, and no
+part of the library.
+```
+the boot loader, at every power-on:
+    tried = boot()
+    kept = the version in slot B if tried is ON_TRIAL, otherwise the version in slot A
+    raise(kept)
+    if allows(the version in slot A): start the image in slot A
+    otherwise: restart the device
+
+the image in slot A, once it runs:
+    if tried is ON_TRIAL: it may call confirm()
+    if tried is not ON_TRIAL, or after this confirm():
+        it may write a new image to slot B
+        it may call ask()
+```
+
 ## 4. The life of the device and what must hold
 
 At every power-on the program calls `boot()`. If `boot()` returns, the application may write a new
@@ -159,7 +227,8 @@ garbage. No unit takes anything. Then `format` runs once without a cut. The firs
 name of the image that it replaces. So slot B holds after it what it held before, by name, and all units
 of `T` that hold content with this name hold GARBAGE from then on. (The code only copies data, so this
 stands for any new image.) The application writes one only if the `boot()` before it has left both
-images complete.
+images complete. With Trial it also writes none after a `boot()` that returned ON_TRIAL, because slot B
+holds the image to go back to.
 
 What must hold (the order of the images is "XY" when A holds X and B holds Y, "YX" when it is the
 other way round):
@@ -176,6 +245,23 @@ other way round):
   request is possible at once.
 - **T5** No program step is started that the contract does not allow, and no sector outside the
   listed ones is touched.
+- **T6** With Trial the application may call `ask()` or `confirm()` once after a `boot()` that returned,
+  or do nothing. The *old order* is the one that the images had when nothing was due. In place of T1 and
+  T2, each call that is not cut has one right answer and one effect:
+
+  | The device is | `boot()` | `ask()` | `confirm()` |
+  |---|---|---|---|
+  | idle | NOTHING_TO_DO | ASKED, a trial is due | NO_TRIAL |
+  | due | ON_TRIAL, the images are exchanged | ALREADY_DUE | NO_TRIAL |
+  | on trial | WENT_BACK, idle in the old order | ALREADY_DUE | CONFIRMED, idle, and the order of now becomes the old order |
+
+  Where no effect is named, nothing changes. A call that is cut has its effect or none.
+- **T7** With Floor the device calls `get()` at every power-on and may then call `raise()` once. No
+  `get()` gives less than one before it, or less than a `raise()` that got through. It gives 0 or a
+  version that was asked for. A `raise()` that is cut counts in full or not at all.
+- **T8** With Updates an image is *kept* if it runs without a trial, or once its `confirm()` has got
+  through. No image runs whose version is lower than one that was kept before. And if `boot()` has not
+  returned ON_TRIAL, the image in slot A may always run.
 
 A layout is **broken** under a contract when one of these fails for some sequence of cuts.
 
@@ -210,22 +296,41 @@ Contents used for a torn unit, so that both programs count the same states:
   units: always GARBAGE.
 - L3: unit 0 of `G[c]`: ONES, GARBAGE (not a number `<= 3n`) or any number `0 <= b <= 3n`. Units
   `1..U`: each on its own ONES or GARBAGE. `H[0]`: ONES, ZEROS or GARBAGE. Other units of `H`:
-  always GARBAGE.
+  always GARBAGE. Trial: the same with `6n` in place of `3n`.
 - During a program step on a mark unit the unit gets each of the contents listed for it, and also
   the content that was being written.
 - In the compiled code a unit has four bytes here.
 
 A **power-on state** is the full flash (what every unit holds, what it takes, and under C3 whether it
 is shaky) at a moment when the power comes on. Two power-on states are the same when all of this is the
-same. The count includes the state after `format`, the states after every cut (before,
-during, after every step) and the states after a completed `boot()`, a new image or a completed
-`ask()`.
+same. The count includes the state after `format`, the states after every cut (before, during, after
+every step) and the states after every completed call and after every new image.
 
 Counted for each layout, contract and size: the number of different power-on states, or if it breaks
 the three smallest numbers of cuts.
 
 Sizes: `n = 1, 2, 3`, with `U = 3n` for L1, `U = 1` and `2` for L2, `U = 3n + 1` (one log has
-room for all marks of a swap) and `U = 2, 3` (a swap needs more than one log) for L3.
+room for all marks of a swap) and `U = 2, 3` (a swap needs more than one log) for L3. For Trial
+`U = 2, 3`, and with `n = 1` also `U = 7`.
+
+Floor is searched on its own, with `U = 2, 3` and the versions 0 to 3. A base is torn as in L3 with
+`3n = 3`. At every power-on the device reads the version and then raises it to 1, 2 or 3, or does not.
+Counted are the different contents of the flash at a power-on, and all ways to cut a `raise()` that
+starts there. For a broken cell it is the smallest number of cuts until a `get()` gives less than it
+must, and until it gives more.
+
+Updates is searched in `model/` only, call by call, because T6 and T7 say what a cut leaves of each
+call. The versions of the two images at the start and of every new image are any of 1, 2 and 3. Four
+other ways to use the number are searched as well:
+
+1. The boot loader always raises it to the version in slot A, also on trial.
+2. It raises it to the version in slot A, but not on trial.
+3. It does what Updates says, and an image on trial calls `raise()` with its own version before
+   `confirm()`.
+4. It does what Updates says, but it starts every image, whatever `allows()` answers.
+
+For each way the results are the smallest number of cuts until an image that is not on trial may not run,
+and until one runs that is older than one that was kept.
 
 ## 6. Layouts that are known to be wrong
 
@@ -284,8 +389,9 @@ power on
   `forbidden-step` and `image-lost`, and the web page for `wrong-order` too. A file ends with the first
   failure. Only in a `forbidden-step` file is a step that is not allowed a failure.
 - The lines of a block stand in the order in which they come true, first those of `boot`, then those
-  of `ask`. Between the two there can be the line `new image in B`. `CALL` is `boot` or `ask`:
-  - `CALL returns RESULT` with `RESULT` one of `NOTHING_TO_DO`, `SWAPPED`, `ALREADY_DUE`, `ASKED`
+  of the other call. Between the two there can be the line `new image in B`. `CALL` is `boot`, `ask` or
+  `confirm`:
+  - `CALL returns RESULT` with `RESULT` one of the words in capitals in section 3
   - `CALL is cut before step N, OPERATION`
   - `CALL is cut during step N, OPERATION, leaves CONTENTS`
   - `CALL is cut after step N, OPERATION`
@@ -298,10 +404,10 @@ power on
   - `lost A[0]` (last line of an `image-lost` file: a slot sector that is wrong at the end)
 - `OPERATION` is `erase NAME` or `program NAME[UNIT] CONTENT`.
 - Numbers are written with the digits 0 to 9, without a sign and without zeros in front.
-- `CONTENT` is `ONES`, `ZEROS`, `GARBAGE`, a number up to `3n`, or for the data `X[i][u]` or
-  `Y[i][u]`, with `i` below `n` and `u` below `U`: unit `u` of sector `i` of the image that was in
-  slot A or B at the start, or of the new image that has taken over its name. `CONTENTS` is one
-  content for a program step and one for each unit of the sector for an erase. Zeros are written as
-  `0` in a unit that holds a number, and as `ZEROS` everywhere else.
+- `CONTENT` is `ONES`, `ZEROS`, `GARBAGE`, a number up to `3n` (with Trial up to `6n`), or for the
+  data `X[i][u]` or `Y[i][u]`, with `i` below `n` and `u` below `U`: unit `u` of sector `i` of the
+  image that was in slot A or B at the start, or of the new image that has taken over its name.
+  `CONTENTS` is one content for a program step and one for each unit of the sector for an erase. Zeros
+  are written as `0` in a unit that holds a number, and as `ZEROS` everywhere else.
 - Sector names: `A[i]`, `B[i]`, `T`, `M`, `F`, `R[j]`, `G[c]`, `H`. The unit follows in its own
   brackets, as in `A[0][2]` or `M[0]`.

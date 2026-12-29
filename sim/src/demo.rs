@@ -80,6 +80,7 @@ impl Story<'_> {
             Layout::L1 => "L1, one mark per copy and a flag",
             Layout::L2 => "L2, three records in turn",
             Layout::L3 => "L3, two logs and a pointer",
+            Layout::Trial => "L3, for a swap that has to be confirmed",
         };
         let contract = match run.case.contract {
             Contract::C1 => "C1, zero again",
@@ -125,7 +126,7 @@ impl Story<'_> {
                 "The newest record is the one that follows from the record before it.",
                 &around,
             ],
-            Layout::L3 => &[
+            Layout::L3 | Layout::Trial => &[
                 "G[0] G[1]   two logs. A log begins with the number of copies that were done",
                 "            when it was opened. Then it has a mark for each copy after that.",
                 "            If its first unit holds no such number, nothing is due.",
@@ -134,6 +135,13 @@ impl Story<'_> {
         };
         for line in marks {
             self.line(Style::Plain, &format!("    {line}"));
+        }
+        if run.case.layout == Layout::Trial {
+            self.paragraph(
+                "The new image has to confirm itself. If it does not, the next boot makes the same \
+                 copies once more, and the old image is back. The logs count these copies as well. A \
+                 confirmation opens a log that begins as if all of them were done.",
+            );
         }
         self.paragraph(match run.case.contract {
             Contract::C1 => {
@@ -193,6 +201,7 @@ impl Story<'_> {
             let name = match played.call {
                 Call::Boot => "  boot",
                 Call::Ask => "  request",
+                Call::Confirm => "  confirm",
             };
             self.text.replace_range(begin..begin + name.len(), name);
             if played.new_image {
@@ -271,8 +280,15 @@ impl Story<'_> {
         match (last, cut) {
             (_, Some((op, cut))) => self.power_cut(op, cut, &played.events),
             (Some(Line::Starts(_, _, op)), _) => self.not_allowed(*op),
-            (Some(Line::Returns(_, Reply::Swapped)), _) => {
-                self.deed(Style::Plain, "The swap is complete.");
+            (Some(Line::Returns(_, reply)), _) => {
+                let text = match reply {
+                    Reply::Swapped => "The swap is complete.",
+                    Reply::OnTrial => "The swap is complete, and the new image runs on trial.",
+                    Reply::WentBack => "The old image is back.",
+                    Reply::Confirmed => "The new image stays.",
+                    _ => return,
+                };
+                self.deed(Style::Plain, text);
             }
             _ => {}
         }
@@ -324,7 +340,9 @@ impl Story<'_> {
         let text = match (played.call, &played.end) {
             (_, End::Returned(Reply::NothingToDo)) => "Nothing is due.".to_string(),
             (_, End::Returned(Reply::AlreadyDue)) => "A swap is due already.".to_string(),
+            (_, End::Returned(Reply::NoTrial)) => "Nothing is on trial.".to_string(),
             (Call::Ask, _) => "Nothing is due. The library writes down the request.".to_string(),
+            (Call::Confirm, _) => "The new image is on trial and confirms itself.".to_string(),
             (Call::Boot, _) => {
                 let ops = events.iter().filter_map(|event| match event {
                     Event::Step { op, .. } => Some(*op),
@@ -345,15 +363,46 @@ impl Story<'_> {
                     // The power fails before the copy reads its source.
                     _ => return self.deed(Style::Plain, "A swap is due."),
                 };
+                let what = match self.is_on_the_way_back(played) {
+                    true => "The way back is due",
+                    false => "A swap is due",
+                };
                 let done = match next - 1 {
                     0 => "no copy is done".to_string(),
                     1 => "1 copy is done".to_string(),
                     done => format!("{done} copies are done"),
                 };
-                format!("A swap is due, and {done}. Copy {next} is next.")
+                format!("{what}, and {done}. Copy {next} is next.")
             }
         };
         self.deed(Style::Plain, &text);
+    }
+
+    /// Whether the marks that this call has read count more copies than one swap has.
+    fn is_on_the_way_back(&self, played: &Played) -> bool {
+        let mut done = 0;
+        for event in &played.events {
+            match event {
+                Event::Step { .. } => break,
+                Event::Read {
+                    sector: Sector::G(_),
+                    unit: 0,
+                    shown,
+                    ..
+                } => {
+                    done = u32::from_le_bytes(shown.0);
+                }
+                Event::Read {
+                    sector: Sector::G(_),
+                    shown,
+                    ..
+                } if *shown != Content::ONES => {
+                    done += 1;
+                }
+                Event::Read { .. } => {}
+            }
+        }
+        self.places.case.layout == Layout::Trial && done >= 3 * self.places.case.image_sectors
     }
 
     fn copy(&self, from: Option<Sector>, to: Sector) -> String {
@@ -479,7 +528,7 @@ impl Story<'_> {
         );
         self.paragraph(
             "L3 survives any finite number of cuts under C2, which means that a unit that was cut \
-             reads the same every time and that nothing else changes. To check the proof, in seconds: \
+             reads the same every time and that nothing else changes. To check the proof, in a minute: \
              make verify",
         );
         self.paragraph(

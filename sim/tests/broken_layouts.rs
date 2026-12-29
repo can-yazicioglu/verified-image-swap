@@ -1,10 +1,10 @@
 //! Layouts that are known to be wrong. They test the search: it has to find what is wrong with each
 //! of them.
 use image_swap::marks::{FlagAndMarks, Marks, TwoLogs};
-use image_swap::{Boot, Flash, Swap};
+use image_swap::{Flash, Swap};
 use power_cuts::case::{Case, Contract, Layout};
 use power_cuts::content::Content;
-use power_cuts::device::{library, slots, Call, Fault, Program};
+use power_cuts::device::{library, slots, Call, Fault, Program, Reply};
 use power_cuts::due::Failure;
 use power_cuts::flash::{SimFlash, Stop};
 use power_cuts::places::{Places, Sector};
@@ -442,8 +442,8 @@ impl Program for AlwaysSwapped {
         self.0.format(flash)
     }
 
-    fn boot(&self, flash: &mut SimFlash) -> Result<Boot, Stop> {
-        self.0.boot(flash).map(|_| Boot::Swapped)
+    fn boot(&self, flash: &mut SimFlash) -> Result<Reply, Stop> {
+        self.0.boot(flash).map(|_| Reply::Swapped)
     }
 
     fn request(&self, flash: &mut SimFlash) -> Result<(), Stop> {
@@ -453,7 +453,7 @@ impl Program for AlwaysSwapped {
 
 #[test]
 fn a_boot_must_not_say_that_it_has_swapped_if_nobody_has_asked() {
-    is_found_at_once(AlwaysSwapped, Fault::WorkWhileIdle);
+    is_found_at_once(AlwaysSwapped, Fault::WrongReply(Call::Boot, Reply::Swapped));
 }
 
 /// The library, but a request does nothing.
@@ -464,7 +464,7 @@ impl Program for RefusesRequests {
         self.0.format(flash)
     }
 
-    fn boot(&self, flash: &mut SimFlash) -> Result<Boot, Stop> {
+    fn boot(&self, flash: &mut SimFlash) -> Result<Reply, Stop> {
         self.0.boot(flash)
     }
 

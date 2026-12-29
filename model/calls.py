@@ -51,10 +51,11 @@ class Course(NamedTuple):
 
 
 class Calls(NamedTuple):
-    """All courses of boot() and of ask() for one content of the marks."""
+    """All courses of each call for one content of the marks."""
 
     boot: list[Course]
     ask: list[Course]
+    confirm: list[Course]
 
 
 def with_every_choice(run: Callable[[Chooser], T]) -> Iterator[T]:
@@ -142,6 +143,7 @@ class CallBook:
                 self.known[marks] = Calls(
                     self.courses(marks, loads, self.swap.boot_after_load),
                     self.courses(marks, loads, self.swap.ask_after_load),
+                    self.courses(marks, loads, self.swap.confirm_after_load),
                 )
             except ReadsGroup as reason:
                 self.known[marks] = reason.group
@@ -163,11 +165,14 @@ class CallBook:
         self,
         marks: State,
         loads: dict[int | None, Reads],
-        rest_of_call: Callable[[Flash, int | None], str],
+        rest_of_call: Callable[[Flash, int | None], str] | None,
     ) -> list[Course]:
         """Record the rest of a call for every result of load() and for every
-        series of values that shaky units can give after it."""
+        series of values that shaky units can give after it. No layout has to have
+        all calls."""
         found: dict[int, Course] = {}
+        if rest_of_call is None:
+            return []
         for steps_done, reads in loads.items():
 
             def run(

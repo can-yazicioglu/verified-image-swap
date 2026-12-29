@@ -8,6 +8,9 @@
 //! 2. Choose a layout and its sectors, for example with [`Swap::with_two_logs`].
 //! 3. Call [`Swap::format`] before the first boot until it gets through, [`Swap::boot`] at every
 //!    power-on, and [`Swap::request`] when a new image waits in slot B.
+//!
+//! [`Trial`] takes the place of [`Swap`] if a new image has to say that it works, and [`Floor`] keeps
+//! the lowest version that may run.
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -15,6 +18,7 @@
 mod calm;
 mod copy;
 mod flash;
+mod floor;
 #[cfg(verus_only)]
 mod lemmas;
 pub mod marks;
@@ -25,6 +29,11 @@ mod slots;
 mod swap;
 #[cfg(verus_only)]
 mod theorems;
+mod trial;
+#[cfg(verus_only)]
+mod trial_lemmas;
+#[cfg(verus_only)]
+mod trial_theorems;
 #[cfg(verus_only)]
 mod unsteady;
 #[cfg(verus_only)]
@@ -33,5 +42,7 @@ mod votes;
 mod witness;
 
 pub use flash::Flash;
+pub use floor::Floor;
 pub use slots::Slots;
 pub use swap::{Boot, Swap};
+pub use trial::{Trial, Tried};

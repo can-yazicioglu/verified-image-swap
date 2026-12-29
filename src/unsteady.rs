@@ -5,15 +5,16 @@
 //! may write at every boot, keep as many copies as it likes, let them vote, and check what it reads. If
 //! a unit that a cut has hit can show anything, and this anew at each power-on, one request and a finite
 //! number of cuts are enough to bring this code to do something wrong. If it always shows the same, a
-//! single unit is enough to do everything right. It is enough as well if the unit shows its old or its
-//! new content, now the one and now the other.
+//! single unit that says which image starts is enough. It is enough as well if the unit shows its old or
+//! its new content, now the one and now the other.
 //!
 //! The number of cuts has no limit in this. If the power never fails in more than so many power-ons in a
 //! row, enough copies help even with unsteady reads.
 //!
 //! An erase is a step on all units of a sector here, and a program step is one on a single unit. The code
-//! may write to each unit at any time. The third contract, C3, allows less than that, and there each read
-//! can show something else. So the first theorem holds for C3 as well.
+//! may write to each unit at any time, without an erase before it. The third contract, C3, allows less than
+//! that, and there each read can show something else. So the first theorem holds for C3 as well. The other
+//! two are about code that makes use of this freedom, so they say nothing about C3 by themselves.
 use crate::calm::*;
 use crate::votes::*;
 use vstd::prelude::*;

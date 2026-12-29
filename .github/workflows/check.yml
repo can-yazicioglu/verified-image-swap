@@ -53,7 +53,7 @@ jobs:
 
   page:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned Rust
@@ -71,19 +71,22 @@ jobs:
   faults:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      matrix:
+        kind: [code, checks]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install the pinned Rust
         run: rustup toolchain install
       - name: Plant one fault for each layer
-        run: python3 tools/faults.py --sample
+        run: python3 tools/faults.py --sample --kind ${{ matrix.kind }}
 
   # The page goes online only if everything above has passed.
   publish:
     needs: [proofs, power-cuts, firmware, page, faults]
     if: github.repository == 'can-yazicioglu/verified-image-swap' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       pages: write
       id-token: write

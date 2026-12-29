@@ -149,9 +149,9 @@ pub struct Search<'a> {
     /// All ways to cut the last run.
     ways: Vec<Way>,
     cut_runs: CutRuns,
-    /// After which boots the application has asked already, and in how many ways that can be cut.
+    /// What the application has done already, after which boots, and in how many ways that can be cut.
     /// The library keeps nothing in RAM between two calls, so only the state counts.
-    asked: Map<Key, u64>,
+    called: Map<(Call, Key), u64>,
     findings: Findings,
     failed_at: BTreeMap<Failure, u32>,
     work: Work,
@@ -175,13 +175,13 @@ impl<'a> Search<'a> {
             now: 0,
             ways: Vec::new(),
             cut_runs: CutRuns::default(),
-            asked: Map::default(),
+            called: Map::default(),
             findings: Findings::default(),
             failed_at: BTreeMap::new(),
             work: Work::default(),
         };
         let state = search.state_of_device();
-        let due = Some(Due::at_rest(Order::XY));
+        let due = Some(Due::at_rest(places.case.layout, Order::XY));
         let distance = Distance {
             cuts: 0,
             power_ons: 1,
@@ -232,7 +232,8 @@ impl<'a> Search<'a> {
         distance.cuts == 0 && !self.findings.holds()
     }
 
-    /// Runs a boot from the present state, and a request after it, with and without a new image before.
+    /// Runs a boot from the present state, and after it whatever the application can do, with and
+    /// without a new image before.
     fn visit(&mut self) -> Result<(), LookedInside> {
         let Key { state, due } = self.nodes[self.now as usize].key;
         if due.is_some() && !self.images_matter(state) {
@@ -241,18 +242,19 @@ impl<'a> Search<'a> {
         }
         let mut boots = Runs::new(Call::Boot, state);
         while let Some(boot) = self.next_run(&mut boots)? {
-            self.reach_all_ways(due);
+            let after_cut = due.map(|due| due.after_cut(Call::Boot));
+            self.reach_all_ways(after_cut);
             let mut ways = boot.ways;
             if let Some(reply) = boot.reply {
                 let due = self.judge(boot.after, reply, due);
                 self.reach(boot.after, due, 0);
-                ways += self.ask(boot.after, due)?;
+                ways += self.calls_after_boot(boot.after, due)?;
                 if let Some(state) = self.with_new_image(boot.after, due) {
                     self.reach(state, due, 0);
-                    ways += self.ask(state, due)?;
+                    ways += self.calls_after_boot(state, due)?;
                 }
             } else {
-                self.reach(boot.after, due, 0);
+                self.reach(boot.after, after_cut, 0);
             }
             let node = &mut self.nodes[self.now as usize];
             node.ways = ways;
@@ -266,33 +268,51 @@ impl<'a> Search<'a> {
     }
 
     /// The state after the application has written a new image to slot B, if that is another state. No
-    /// new image comes after one was lost.
+    /// new image comes after one was lost, or while an image is on trial.
     fn with_new_image(&mut self, state: State, due: Option<Due>) -> Option<State> {
         let index = self.places.index_of(Sector::T);
         let scratch = self.sectors.units(state.sector(index));
-        let renamed = due?.order.after_new_image(scratch);
+        let renamed = due?.order_at_rest()?.after_new_image(scratch);
         let renamed = state.with(index, self.sectors.store(&renamed));
         (renamed != state).then_some(renamed)
     }
 
-    /// The application asks after a boot that returned. Gives the number of ways to cut this.
-    fn ask(&mut self, state: State, due: Option<Due>) -> Result<u64, LookedInside> {
+    /// Everything that the application can do after a boot that returned. Gives the number of ways to
+    /// cut it.
+    fn calls_after_boot(&mut self, state: State, due: Option<Due>) -> Result<u64, LookedInside> {
+        let calls = self.places.case.calls().iter();
+        calls
+            .map(|&call| self.call_after_boot(call, state, due))
+            .sum()
+    }
+
+    fn call_after_boot(
+        &mut self,
+        call: Call,
+        state: State,
+        due: Option<Due>,
+    ) -> Result<u64, LookedInside> {
         let key = Key { state, due };
-        if let Some(&ways) = self.asked.get(&key) {
+        if let Some(&ways) = self.called.get(&(call, key)) {
             return Ok(ways);
         }
         let mut ways = 0;
-        let mut asks = Runs::new(Call::Ask, state);
-        while let Some(ask) = self.next_run(&mut asks)? {
-            self.reach_all_ways(due.map(Due::after_cut));
-            if ask.reply == Some(Reply::AlreadyDue) {
-                self.note_fault(Fault::RequestRefused, 0);
-            }
-            let due = due.map(|due| ask.reply.map_or(due.after_cut(), |reply| due.after(reply)));
-            self.reach(ask.after, due, 0);
-            ways = ask.ways;
+        let mut runs = Runs::new(call, state);
+        while let Some(run) = self.next_run(&mut runs)? {
+            self.reach_all_ways(due.map(|due| due.after_cut(call)));
+            let due = due.map(|due| match run.reply {
+                Some(reply) => {
+                    if !due.allows(call, reply) {
+                        self.note_fault(Fault::wrong_reply(call, reply), 0);
+                    }
+                    due.after(call, reply)
+                }
+                None => due.after_cut(call),
+            });
+            self.reach(run.after, due, 0);
+            ways = run.ways;
         }
-        self.asked.insert(key, ways);
+        self.called.insert((call, key), ways);
         Ok(ways)
     }
 
@@ -411,10 +431,12 @@ impl<'a> Search<'a> {
             Some(order) if !due.right_orders(reply).contains(&order) => {
                 self.note(Failure::WrongOrder);
             }
-            Some(_) if !due.allows(reply) => self.note_fault(Fault::WorkWhileIdle, 0),
+            Some(_) if !due.allows(Call::Boot, reply) => {
+                self.note_fault(Fault::wrong_reply(Call::Boot, reply), 0);
+            }
             Some(_) => {}
         }
-        order.map(Due::at_rest)
+        order.map(|order| due.after_boot(reply, order))
     }
 
     /// The order of the images, if both are complete.

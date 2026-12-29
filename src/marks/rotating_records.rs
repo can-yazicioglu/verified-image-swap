@@ -184,6 +184,7 @@ impl<const W: usize> Marks<W> for RotatingRecords {
         set![self.records[0] as int, self.records[1] as int, self.records[2] as int]
     }
 
+    // With two steps the oldest record would follow the newest one, so three is the least.
     open spec fn fits(&self, m: Memory<W>) -> bool {
         &&& W >= 4
         &&& self.steps >= 3

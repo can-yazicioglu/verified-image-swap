@@ -1,9 +1,9 @@
 //! The compiled swap in a web page, where a visitor cuts the power.
 //!
 //! This is the library on the simulated flash of `sim/`, the same one that the search uses. The page
-//! asks for a run of a boot or of a request, and gets it as a row of pictures, one after each step.
-//! It shows them one by one. If the visitor cuts the power in a step, the page asks for the same run
-//! once more, with a cut in this step. Nothing is kept before the page accepts a run.
+//! asks for a run of a boot, a request or a confirmation, and gets it as a row of pictures, one after
+//! each step. It shows them one by one. If the visitor cuts the power in a step, the page asks for the
+//! same run once more, with a cut in this step. Nothing is kept before the page accepts a run.
 mod life;
 mod pictures;
 mod shown;
@@ -56,8 +56,8 @@ pub extern "C" fn start(layout: u32, contract: u32) {
     PAGE.set(Some(page));
 }
 
-/// Runs a boot (`call` 0) or a request (`call` 1). The power fails in step `cut_at`, counted from 1,
-/// or not at all if this is 0. `damage` says what the cut leaves, and `seed` decides the rest. Gives
+/// Runs a boot (`call` 0), a request (1) or a confirmation (2). The power fails in step `cut_at`, counted
+/// from 1, or not at all if this is 0. `damage` says what the cut leaves, and `seed` decides the rest. Gives
 /// the way in which the run ended.
 #[no_mangle]
 pub extern "C" fn run(call: u32, cut_at: u32, damage: u32, seed: u32) -> u32 {
@@ -78,7 +78,7 @@ pub extern "C" fn accept() -> u32 {
 }
 
 /// After a boot that got through the application writes a new image to slot B. Gives its version, or 0 if
-/// an image is lost already.
+/// an image is lost already, or if slot B holds the image to go back to.
 #[no_mangle]
 pub extern "C" fn write_new_image() -> u32 {
     with(|page| {
@@ -122,8 +122,8 @@ pub extern "C" fn cut_at_random(cuts: u32, seed: u32) -> u32 {
 }
 
 /// Numbers about the last run: where its pictures are, how many steps it has, how many bytes a picture
-/// takes, how many sectors and units it shows, and whether it is a request. From 6 on, how many units
-/// of each sector are in use.
+/// takes, how many sectors and units it shows, and which call it is. From 6 on, how many units of each
+/// sector are in use.
 #[no_mangle]
 pub extern "C" fn look(what: u32) -> u32 {
     with(|page| match what {
@@ -132,7 +132,7 @@ pub extern "C" fn look(what: u32) -> u32 {
         2 => page.pictures.bytes_each(),
         3 => page.life.sectors(),
         4 => page.life.units(),
-        5 => page.run.as_ref().is_some_and(Run::is_request).into(),
+        5 => page.run.as_ref().map_or(0, Run::call_as_number),
         _ => page.life.used_units(what - 6),
     })
 }

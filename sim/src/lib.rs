@@ -13,6 +13,8 @@
 //! - [`written`], [`replay`], [`files`]: failures as text files that come true again
 //! - [`demo`]: such a file as a story
 //! - [`explore`], [`cost`]: the tables
+//! - [`floor`]: the same for the lowest version that may run
+//! - [`random`]: a flash whose power fails at random, for the tests
 #![forbid(unsafe_code)]
 
 pub mod case;
@@ -25,7 +27,9 @@ pub mod due;
 pub mod explore;
 pub mod files;
 pub mod flash;
+pub mod floor;
 pub mod places;
+pub mod random;
 pub mod replay;
 pub mod search;
 pub mod states;

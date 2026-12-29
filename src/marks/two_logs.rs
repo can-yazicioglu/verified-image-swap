@@ -128,6 +128,32 @@ impl TwoLogs {
         }
         Ok(Pen { log: other, free: 1 })
     }
+
+    /// From now on so many steps are done, whatever the marks said before. If this is cut, they say
+    /// the same as before, or this.
+    pub fn jump<const W: usize, F: Flash<W>>(&self, flash: &mut F, done: u32) -> (r: Result<
+        (),
+        F::Error,
+    >)
+        requires
+            old(flash).run().on,
+            Marks::<W>::fits(self, old(flash)@),
+            done <= self.steps,
+        ensures
+            final(flash).run().after(old(flash).run(), r is Ok),
+            final(flash).run().erases <= old(flash).run().erases + 2,
+            only_changed_in(old(flash)@, final(flash)@, Marks::<W>::sectors(self)),
+            Marks::<W>::fits(self, final(flash)@),
+            ({
+                let said = Marks::<W>::job(self, final(flash)@);
+                ||| said == due(done as int, self.steps as int)
+                ||| r is Err && said == Marks::<W>::job(self, old(flash)@)
+            }),
+    {
+        let current = self.find_current(flash)?;
+        self.open_other(flash, current, done)?;
+        Ok(())
+    }
 }
 
 impl<const W: usize> Marks<W> for TwoLogs {

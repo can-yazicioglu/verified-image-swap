@@ -8,7 +8,20 @@
 // presses every button of the page itself.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ASK, ASKED, BOOT, Device, IMAGES, NOTHING_TO_DO, PROVED, SWAPPED } from "./device.js";
+import {
+  ASK,
+  ASKED,
+  BOOT,
+  CONFIRM,
+  Device,
+  IMAGES,
+  LAYOUTS,
+  NOTHING_TO_DO,
+  ON_TRIAL,
+  PROVED,
+  SWAPPED,
+  TRIAL,
+} from "./device.js";
 
 const compiled = readFileSync(process.argv[2]);
 const { instance } = await WebAssembly.instantiate(compiled);
@@ -63,16 +76,20 @@ function visit(layout, contract, moves, where) {
   const heard = new Set([device.start(layout, contract), device.challenge(), device.verdict()]);
   let before = inSlots(device.picture(0).flash);
   for (let i = 0; i < moves; i++) {
-    const call = device.mayAsk && below(2) === 0 ? ASK : BOOT;
+    const call = device.mayAsk && below(2) === 0 ? (device.isOnTrial ? CONFIRM : ASK) : BOOT;
     let run = device.begin(call, below(1 << 16));
-    if (run.steps > 0) assert.match(device.now(run, 1 + below(run.steps)), /^(Boot|The app).* The code \w+ .*\.$/, where);
+    if (run.steps > 0) assert.match(device.now(run, 1 + below(run.steps)), /^(Boot|The app|Version).* The code \w+ .*\.$/, where);
     if (run.steps > 0 && below(3) > 0) run = device.cut(run, 1 + below(run.steps), below(3));
     const told = device.accept(run);
     const { flash } = run.pictures.at(-1);
     const said = check(told, flash, where);
     if (device.isProved) assert.ok(!told.log.some(({ kind }) => kind === "bad"), `${where}: ${said}`);
-    if (device.isProved && run.end === ASKED) assert.equal(rust.run(BOOT, 0, 0, i), SWAPPED, `${where}: ${said}`);
+    if (device.isProved && run.end === ASKED) {
+      assert.equal(rust.run(BOOT, 0, 0, i), layout === TRIAL ? ON_TRIAL : SWAPPED, `${where}: ${said}`);
+    }
     if (/But the next boot can/.test(told.say)) assert.ok(!device.isProved, `${where}: ${said}`);
+    // With unsteady reads nobody can tell whether there has been an exchange.
+    if (/used the trial up/.test(said)) assert.ok(contract < 3, `${where}: ${said}`);
     if (/images have changed places/.test(said)) assert.deepEqual(inSlots(flash), [...before].reverse(), `${where}: ${said}`);
     if (/images have not changed places/.test(said)) assert.deepEqual(inSlots(flash), before, `${where}: ${said}`);
     told.log.forEach(({ text }) => heard.add(text));
@@ -80,7 +97,7 @@ function visit(layout, contract, moves, where) {
     if (told.isOver) break;
     if (!device.mayAsk) continue;
     before = inSlots(flash);
-    if (below(3) === 0) {
+    if (device.mayWrite && below(3) === 0) {
       const written = device.writeNewImage();
       before = inSlots(device.picture(0).flash);
       check(written, device.picture(0).flash, where);
@@ -90,8 +107,8 @@ function visit(layout, contract, moves, where) {
 }
 
 for (const contract of [1, 2, 3]) {
-  for (const layout of [1, 2, 3]) {
-    const pair = `L${layout} under C${contract}`;
+  for (const layout of [1, 2, 3, TRIAL]) {
+    const pair = `${LAYOUTS[layout]} under C${contract}`;
     device.start(layout, contract);
     const moves = rust.find_shortest();
     assert.equal(moves === 0, device.isProved, pair);
@@ -101,7 +118,7 @@ for (const contract of [1, 2, 3]) {
       last = run ? check(device.accept(run), run.pictures.at(-1).flash, pair) : device.writeNewImage().say;
     }
     if (moves > 0) assert.match(last, /lost|in neither slot/, pair);
-    assert.equal(device.file().includes(`layout L${layout}\ncontract C${contract}\n`), !device.isProved, pair);
+    assert.equal(device.file().includes(`layout ${LAYOUTS[layout]}\ncontract C${contract}\n`), !device.isProved, pair);
 
     for (let i = 0; i < 200; i++) visit(layout, contract, 25, pair);
 
@@ -250,17 +267,20 @@ function cutIn(step, damage, where) {
 }
 
 for (const contract of [1, 2, 3]) {
-  for (const layout of [1, 2, 3]) {
-    const where = `the page with L${layout} under C${contract}`;
+  for (const layout of [1, 2, 3, TRIAL]) {
+    const where = `the page with ${LAYOUTS[layout]} under C${contract}`;
     const isProved = PROVED[contract].includes(layout);
     choose("contract", contract);
     choose("layout", layout);
     assert.match(byName.challenge.textContent, isProved ? /This is proved/ : /Can you find it/, where);
+    for (const { textContent } of [byName.challenge, byName.verdict]) {
+      for (const name of [`C${contract}`, LAYOUTS[layout]]) assert.ok(textContent.split(" ").includes(name), `${where}: ${textContent}`);
+    }
     assert.equal(byName["under-c2"].hidden, contract !== 2 || isProved, where);
     assert.equal(byName["under-c3"].hidden, contract !== 3, where);
     let [boots, cuts] = [1, 0];
     for (let i = 0; i < 300; i++) {
-      const possible = ["ask", "write", "boot", "cut", "pause", "reset"].filter((id) => !byName[id].disabled);
+      const possible = ["ask", "write", "confirm", "boot", "cut", "pause", "reset"].filter((id) => !byName[id].disabled);
       const id = possible[below(possible.length)];
       const before = lines().length;
       if (id === "cut") cutIn(1 + below(Number(byName.track.max)), below(3), where);
@@ -270,7 +290,7 @@ for (const contract of [1, 2, 3]) {
       boots += Number(id === "boot");
       cuts += Number(id === "cut");
       assert.equal(document.body.dataset.power, id === "cut" ? "off" : "on", where);
-      assert.ok(areOff("cut") || areOff("ask", "write", "boot"), where);
+      assert.ok(areOff("cut") || areOff("ask", "write", "confirm", "boot"), where);
       if (byName.pause.textContent === "Go on") assert.equal(waiting, null, where);
       if (below(2) === 0) passTime();
       // Somebody may still hold the slider when a run ends.
@@ -287,12 +307,12 @@ for (const contract of [1, 2, 3]) {
     assert.ok(press("many"), where);
     assert.match(lines().at(-1), isProved ? /images were where they belong/ : /in neither slot|in a slot|wrong order/, where);
     assert.equal(byName.file.hidden, isProved, where);
-    assert.equal(areOff("ask", "write", "boot"), !isProved, where);
+    assert.equal(areOff("ask", "write", "confirm", "boot"), !isProved, where);
     choose("damage", 2);
     assert.equal(press("show"), !isProved, where);
     if (!isProved) assert.equal(inSight, byName.device, where);
     inSight = null;
-    passTime(() => assert.ok(areOff("ask", "write", "boot", "cut"), where));
+    passTime(() => assert.ok(areOff("ask", "write", "confirm", "boot", "cut"), where));
     assert.match(lines().at(-1), isProved ? /images were where they belong/ : /lost|in neither slot/, where);
     // The only cut in this way under C2 leaves a mark looking erased, and the page chooses that.
     if (contract === 2 && !isProved) assert.equal(document.querySelector('input[name="damage"]:checked').value, "0", where);

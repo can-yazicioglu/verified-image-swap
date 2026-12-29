@@ -5,16 +5,21 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import NamedTuple
 
+from . import floor, updates
 from .flash import CONTRACTS
 from .graph import FORBIDDEN, LOST
 from .layouts import LAYOUTS, SIZES
 from .replay import Mismatch, replay
-from .runs import write_run
+from .runs import cuts_in_words, write_run
 from .search import Case, examine, shortest_run
 
-EXPECTED_TO_HOLD = {("L1", "C1"), ("L2", "C1"), ("L2", "C2"), ("L3", "C1"), ("L3", "C2")}
+EXPECTED_TO_HOLD = {("L1", "C1")} | {
+    (layout, contract) for layout in ("L2", "L3", "Trial") for contract in ("C1", "C2")
+}
 
 TABLE_HEAD = "layout       n   U        states  verdict  step order  lost"
 
@@ -40,20 +45,50 @@ def search_cases(quick: bool, json_file: Path | None, folder: Path | None) -> bo
                     print(table_row(cases[-1]), flush=True)
     print("\nThe last three columns give the smallest number of cuts until a step is started")
     print("that is not allowed, until the images are in the wrong order, and until one is lost.")
+    versions = floor.examine_all()
+    print("\nThe lowest version, read and raised at any power-on:")
+    print("contract  U  verdict  power-on states  goes down")
+    for found in versions:
+        states = f"{found.power_on_states or 0:15,}" if found.verdict == "holds" else f"{'':15}"
+        goes_down = cuts_in_words(found.goes_down)
+        print(f"{found.contract:8}  {found.U}  {found.verdict:7}  {states}  {goes_down}")
+    orders = updates.examine_all()
+    print("\nTrials and the lowest version together. The way to use it, and what goes wrong:")
+    for order in orders:
+        print(f"  {order.order:47}{updates.in_words(order)}")
     if json_file:
-        lines = ",\n".join("  " + json.dumps(case._asdict()) for case in cases)
-        json_file.write_text(f'{{"cases": [\n{lines}\n]}}\n', encoding="utf-8")
+        text = as_json(cases=cases, lowest_version=versions, orders=orders)
+        json_file.write_text(text, encoding="utf-8")
     if folder:
         write_runs(folder)
+    says = {"holds": "holds", "broken": "is broken"}
     unexpected = [
-        case
+        f"{case.layout} under {case.contract} {says[case.verdict]}"
         for case in cases
         if (case.verdict == "holds") != ((case.layout, case.contract) in EXPECTED_TO_HOLD)
     ]
-    for case in unexpected:
-        verb = "holds" if case.verdict == "holds" else "is broken"
-        print(f"NOT EXPECTED: {case.layout} under {case.contract} {verb}")
+    unexpected += [
+        f"the lowest version under {found.contract} {says[found.verdict]}"
+        for found in versions
+        if (found.verdict == "holds") != (found.contract != "C3")
+    ]
+    unexpected += [
+        f"to {order.order}"
+        for order in orders
+        if (order[1:] == (None, None)) != (order.order == updates.RIGHT)
+    ]
+    for result in unexpected:
+        print(f"NOT EXPECTED: {result}")
     return not unexpected
+
+
+def as_json(**results: Sequence[NamedTuple]) -> str:
+    """One line for each result."""
+    lists = []
+    for name, rows in results.items():
+        lines = ",\n".join("  " + json.dumps(row._asdict()) for row in rows)
+        lists.append(f'"{name}": [\n{lines}\n]')
+    return "{" + ", ".join(lists) + "}\n"
 
 
 def write_runs(folder: Path) -> None:

@@ -1,11 +1,16 @@
-//! A program that does nothing but boot with one of the three layouts, to see how large the swap
-//! gets on a microcontroller. The flash behind it is a stub: this program is built, not run.
+//! A program that does nothing but boot with one of the three layouts, or try a new image and confirm
+//! it, to see how large the swap gets on a microcontroller. The flash behind it is a stub: this
+//! program is built, not run.
 #![no_std]
 #![no_main]
 
 use core::hint::black_box;
 use core::panic::PanicInfo;
-use image_swap::{Flash, Slots, Swap};
+#[cfg(not(feature = "trial"))]
+use image_swap::Swap;
+use image_swap::{Flash, Slots};
+#[cfg(feature = "trial")]
+use image_swap::{Trial, Tried};
 
 struct Stub;
 
@@ -63,7 +68,22 @@ const SLOTS: Slots = Slots {
     len: 48,
 };
 
+/// The same for a swap that has to be confirmed. Here the new image works at once.
+#[cfg(feature = "trial")]
+#[no_mangle]
+#[inline(never)]
+fn boot(flash: &mut Stub) -> bool {
+    match Trial::new(flash, SLOTS, [113, 114], 115) {
+        Some(trial) => match trial.boot(flash) {
+            Ok(Tried::OnTrial) => trial.confirm(flash).is_ok(),
+            booted => booted.is_ok(),
+        },
+        None => false,
+    }
+}
+
 /// Everything that a boot loader needs: check the sectors and carry out a swap that is due.
+#[cfg(not(feature = "trial"))]
 #[no_mangle]
 #[inline(never)]
 fn boot(flash: &mut Stub) -> bool {

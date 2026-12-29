@@ -2,11 +2,13 @@
 // Nothing here knows the page itself, so `test.mjs` can play thousands of lives and check each sentence.
 
 /** For each contract the layouts for which there is a proof. `test.mjs` compares this with the search. */
-export const PROVED = { 1: [1, 2, 3], 2: [2, 3], 3: [] };
+export const PROVED = { 1: [1, 2, 3, 4], 2: [2, 3, 4], 3: [] };
 
-export const [BOOT, ASK] = [0, 1];
-/** The ways in which a run ends. There is one more, 2: a request finds that a swap is due already. */
+export const [BOOT, ASK, CONFIRM] = [0, 1, 2];
+/** The ways in which a run ends. There are two more: 2, a request finds that a swap is due already, and 7, a
+ * confirmation finds no trial. */
 export const [NOTHING_TO_DO, SWAPPED, ASKED, POWER_CUT] = [0, 1, 3, 4];
+export const [ON_TRIAL, WENT_BACK, CONFIRMED] = [5, 6, 8];
 const NEW_IMAGE = 9;
 const [WRONG_ORDER, LOST] = [1, 2];
 const GARBAGE = 2;
@@ -16,7 +18,10 @@ const MARKS = {
   1: ["marks", "flag"],
   2: ["record 0", "record 1", "record 2"],
   3: ["log 0", "log 1", "pointer"],
+  4: ["log 0", "log 1", "pointer"],
 };
+export const TRIAL = 4;
+export const LAYOUTS = { 1: "L1", 2: "L2", 3: "L3", [TRIAL]: "Trial" };
 const LOOKS = ["", "blue", "orange", "stale", "number", "set", "garbage"];
 export const IMAGES = ["blue", "orange", "stale"];
 
@@ -60,7 +65,7 @@ export class Device {
   /** A new device with this layout and this contract. It has made its first boot. */
   start(layout, contract) {
     this.rust.start(layout, contract);
-    Object.assign(this, { layout, contract, boots: 1, cuts: 0, isOn: true, mayAsk: true });
+    Object.assign(this, { layout, contract, boots: 1, cuts: 0, isOn: true, mayAsk: true, isOnTrial: false });
     this.isProved = PROVED[contract].includes(layout);
     this.versions = [1, 2];
     /** Whether a swap is due, as the application sees it. After a request that was cut nobody knows. */
@@ -71,15 +76,20 @@ export class Device {
   /** What one can expect of this contract with this layout. */
   challenge() {
     const contract = { 1: "zero again", 2: "one attempt", 3: "unsteady reads" }[this.contract];
-    const layout = { 1: "marks and a flag", 2: "three records in turn", 3: "two logs and a pointer" }[this.layout];
-    const pair = `With C${this.contract} (${contract}) and L${this.layout} (${layout})`;
+    const layout = {
+      1: "marks and a flag",
+      2: "three records in turn",
+      3: "two logs and a pointer",
+      [TRIAL]: "two logs, a pointer and a way back",
+    }[this.layout];
+    const pair = `With C${this.contract} (${contract}) and ${LAYOUTS[this.layout]} (${layout})`;
     if (this.isProved) return `${pair} no image gets lost, whatever you do. This is proved. You are welcome to try.`;
     return `${pair} one cut can lose an image. Can you find it?`;
   }
 
   /** The same in short. */
   verdict() {
-    return `With C${this.contract} and L${this.layout} ${this.isProved ? "no image gets lost" : "one cut can lose an image"}.`;
+    return `With C${this.contract} and ${LAYOUTS[this.layout]} ${this.isProved ? "no image gets lost" : "one cut can lose an image"}.`;
   }
 
   /** What a number in a unit of the marks means. */
@@ -87,7 +97,8 @@ export class Device {
     return {
       1: "A mark or a flag that shows garbage counts as set.",
       2: "The number in a record says which copy is next, or 0 if nothing is due. The newest record counts (0 follows 3).",
-      3: "A log begins with the number of copies that were done when it was opened. If it begins with anything else, nothing is due. If the pointer is set, log 1 counts, and otherwise log 0. Garbage counts as set in a mark, but not in the pointer.",
+      3: "A log begins with the number of copies that were done when it was opened. If it does not begin with a number, nothing is due. If the pointer is set, log 1 counts, and otherwise log 0. Garbage counts as set in a mark, but not in the pointer.",
+      [TRIAL]: "A log begins with the number of copies that were done when it was opened. Three of them exchange the images, and three more take this back. A confirmation opens a log with 6, as if all were done. If it does not begin with a number, nothing is due. If the pointer is set, log 1 counts, and otherwise log 0. Garbage counts as set in a mark, but not in the pointer.",
     }[this.layout];
   }
 
@@ -127,7 +138,7 @@ export class Device {
 
   // ------------------------------------------------------------------ Runs
 
-  /** Tries a boot or a request. It counts when `accept` is called. */
+  /** Tries a boot, a request or a confirmation. It counts when `accept` is called. */
   begin(call, seed) {
     if (call === BOOT) this.boots += 1;
     this.isOn = true;
@@ -151,7 +162,7 @@ export class Device {
   show(i) {
     const end = this.rust.show_shortest(i);
     if (end === NEW_IMAGE) return null;
-    const call = this.rust.look(5) === 1 ? ASK : BOOT;
+    const call = this.rust.look(5);
     if (call === BOOT) this.boots += 1;
     this.isOn = true;
     return this.taken(call, end, 0);
@@ -159,7 +170,7 @@ export class Device {
 
   /** The version of an image has one byte in the pictures. */
   get mayWrite() {
-    return this.mayAsk && Math.max(...this.versions) < 255;
+    return this.mayAsk && !this.isOnTrial && Math.max(...this.versions) < 255;
   }
 
   /** The application writes a new image to slot B. */
@@ -179,9 +190,19 @@ export class Device {
     const log = this.refused(run).map((text) => ({ text, kind: "bad" }));
     if (run.end === POWER_CUT) {
       Object.assign(this, { cuts: this.cuts + 1, isOn: false, mayAsk: false });
-      if (run.call === ASK) this.isDue = "maybe";
+      if (run.call !== BOOT) this.isDue = "maybe";
       log.push({ text: `${this.whoseRun(run)} was cut in step ${run.steps}, while the code ${this.does(step, run, true)}.` });
       return { log, say: "The power is gone, and with it all that the code knew. This is what the flash still holds." };
+    }
+    if (run.call === CONFIRM) {
+      this.mayAsk = false;
+      const [version] = this.versions;
+      if (run.end === CONFIRMED) {
+        log.push({ text: `Version ${version} confirmed itself.`, kind: "good" });
+        return { log, say: `Version ${version} stays for good. Restart the device.` };
+      }
+      log.push({ text: `Version ${version} confirmed itself, but the code knows of no trial.`, kind: "bad" });
+      return { log, say: "The code knows of no trial, although there is one. Restart the device." };
     }
     if (run.call === ASK) {
       this.mayAsk = false;
@@ -202,6 +223,11 @@ export class Device {
       const isOver = verdict === LOST;
       return { log, say: `After ${cuts}: ${wrong}${isOver ? " Take a new device." : ""}`, isBad: true, isOver };
     }
+    if (this.isOnTrial) {
+      const [tried, old] = this.versions;
+      log.push({ text: `${found} ${inSlots(flash)}`, kind: good });
+      return { log, say: `Version ${tried} runs on trial. If it does not confirm itself, the next boot brings version ${old} back.` };
+    }
     const next = this.isRestless() ? " But the next boot can start to copy, although nobody has asked again." : "";
     log.push({ text: `${found} ${inSlots(flash)}${next}`, kind: good });
     return { log, say: `${found} Both images are complete after ${cuts}.${next}` };
@@ -209,21 +235,37 @@ export class Device {
 
   /** What a boot that returned has done, and what is wrong with the images. */
   judge(run, verdict, flash) {
-    const wasDue = this.isDue;
-    const isDone = run.end === SWAPPED;
-    const did = !isDone ? "found nothing to do" : wasDue === "no" ? "went on with a swap, although none was due" : "finished the swap";
-    const found = `Boot ${this.boots} ${did}.`;
+    const [wasDue, wasOnTrial] = [this.isDue, this.isOnTrial];
     const inBoth = flash.slice(0, 2).map(versionIn);
+    const did = {
+      [NOTHING_TO_DO]: "found nothing to do",
+      [SWAPPED]: "finished the swap",
+      [ON_TRIAL]: `put ${inBoth[0] ? `version ${inBoth[0]}` : "what is in slot A"} on trial`,
+      [WENT_BACK]: wasOnTrial ? "took the exchange back" : this.wayBackWithoutATrial(),
+    }[run.end];
+    const isDone = run.end !== NOTHING_TO_DO;
+    const isUnasked = isDone && wasDue === "no" && !wasOnTrial;
+    const isSwap = run.end === SWAPPED || run.end === ON_TRIAL;
+    const found = `Boot ${this.boots} ${isUnasked && isSwap ? "went on with a swap, although none was due" : did}.`;
     this.isDue = "no";
+    this.isOnTrial = run.end === ON_TRIAL;
     if (verdict === LOST) return { found, wrong: this.missing(inBoth, versionIn(flash[2])) };
     this.versions = inBoth;
-    if (verdict !== WRONG_ORDER) return { found, good: isDone && wasDue !== "no" ? "good" : "" };
+    if (verdict !== WRONG_ORDER) return { found, good: isDone && !isUnasked ? "good" : "" };
+    if (this.layout === TRIAL) return { found, wrong: "The images are in the wrong order." };
     const wrong = {
       no: "The images have changed places, although nobody has asked again.",
       yes: "The images have not changed places, although a swap was due.",
       maybe: "The images have not changed places.",
     }[wasDue];
     return { found, wrong };
+  }
+
+  /** With steady reads only a cut right after the exchange can lead here. Without them a log can also read as if
+   * there had been an exchange. */
+  wayBackWithoutATrial() {
+    if (this.contract === 3) return "made the way back, although no image was running on trial";
+    return "took the exchange back, since a cut has used the trial up";
   }
 
   /** Which images are not in the slots any more. */
@@ -242,7 +284,7 @@ export class Device {
    * something else, so this tries many. None of them counts. */
   isRestless() {
     const seeds = Array.from({ length: this.contract === 3 ? 1000 : 1 }, (_, seed) => seed);
-    return seeds.some((seed) => this.rust.run(BOOT, 0, 0, seed) === SWAPPED);
+    return seeds.some((seed) => this.rust.run(BOOT, 0, 0, seed) !== NOTHING_TO_DO);
   }
 
   /** Cuts the power of a new device this often, at random. If this does harm, the page shows that device. */
@@ -303,14 +345,15 @@ export class Device {
   }
 
   whoseRun(run) {
-    return run.call === ASK ? "The request" : `Boot ${this.boots}`;
+    return { [ASK]: "The request", [CONFIRM]: "The confirmation" }[run.call] ?? `Boot ${this.boots}`;
   }
 
   /** The step on the screen. The page plays some runs only up to a cut, and then the number of all steps is
    * not known. */
   now(run, at) {
     const { step } = run.pictures[at];
-    const who = run.call === ASK ? "The application asks for a swap" : `Boot ${this.boots}`;
+    const others = { [ASK]: "The application asks for a swap", [CONFIRM]: `Version ${this.versions[0]} confirms itself` };
+    const who = others[run.call] ?? `Boot ${this.boots}`;
     const ofAll = run.end === POWER_CUT ? "" : ` of ${run.steps}`;
     const refused = step.isRefused ? `, ${this.reason(step, run)}` : "";
     return `${who}, step ${at}${ofAll}. The code ${this.does(step, run)}${refused}.`;

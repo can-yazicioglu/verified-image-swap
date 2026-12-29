@@ -178,6 +178,7 @@ fn parse_line(line: &str, places: &Places) -> Result<Line, String> {
     let call = |word: &str| match word {
         "boot" => Ok(Call::Boot),
         "ask" => Ok(Call::Ask),
+        "confirm" => Ok(Call::Confirm),
         _ => Err(unknown()),
     };
     let number = |word: &str| parse_number(word).ok_or_else(unknown);
@@ -221,6 +222,10 @@ fn parse_line(line: &str, places: &Places) -> Result<Line, String> {
                 Reply::Swapped,
                 Reply::AlreadyDue,
                 Reply::Asked,
+                Reply::OnTrial,
+                Reply::WentBack,
+                Reply::NoTrial,
+                Reply::Confirmed,
             ];
             let reply = replies.into_iter().find(|r| r.to_string() == *reply);
             Ok(Line::Returns(call(who)?, reply.ok_or_else(unknown)?))
@@ -382,6 +387,7 @@ impl fmt::Display for Call {
         f.write_str(match self {
             Call::Boot => "boot",
             Call::Ask => "ask",
+            Call::Confirm => "confirm",
         })
     }
 }
@@ -393,6 +399,10 @@ impl fmt::Display for Reply {
             Reply::Swapped => "SWAPPED",
             Reply::AlreadyDue => "ALREADY_DUE",
             Reply::Asked => "ASKED",
+            Reply::OnTrial => "ON_TRIAL",
+            Reply::WentBack => "WENT_BACK",
+            Reply::NoTrial => "NO_TRIAL",
+            Reply::Confirmed => "CONFIRMED",
         })
     }
 }

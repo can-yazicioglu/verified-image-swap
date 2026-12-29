@@ -1,6 +1,6 @@
 // The page: it draws the flash, plays each run step by step, and lets the visitor cut the power.
 
-import { ASK, BOOT, Device, IMAGES, POWER_CUT } from "./device.js";
+import { ASK, BOOT, CONFIRM, Device, IMAGES, POWER_CUT, TRIAL } from "./device.js";
 
 const $ = (id) => document.getElementById(id);
 const choose = (name, value) => (document.querySelector(`input[name="${name}"][value="${value}"]`).checked = true);
@@ -52,6 +52,7 @@ function start() {
   $("numbers").textContent = device.numbers();
   $("show").hidden = device.isProved;
   $("damage").hidden = device.contract === 3;
+  $("confirm").hidden = device.layout !== TRIAL;
   $("under-c2").hidden = device.contract !== 2 || device.isProved;
   $("under-c3").hidden = device.contract !== 3;
   build();
@@ -90,13 +91,14 @@ function buttons() {
   $("cut").disabled = run === null || show !== null;
   $("pause").disabled = run === null && show === null;
   $("pause").textContent = isPaused ? "Go on" : "Pause";
-  $("ask").disabled = !isIdle || !device.mayAsk;
+  $("ask").disabled = !isIdle || !device.mayAsk || device.isOnTrial;
+  $("confirm").disabled = !isIdle || !device.mayAsk || !device.isOnTrial;
   $("write").disabled = !isIdle || !device.mayWrite;
   $("boot").disabled = !isIdle;
   $("boot").textContent = device.isOn ? "Restart" : "Switch on";
   $("track").classList.toggle("is-hidden", run === null);
   // Somebody who uses the keyboard goes on with the button that comes next.
-  if (last?.disabled || (last === $("track") && run === null)) [$("cut"), $("ask"), $("boot"), $("reset")].find((button) => !button.disabled).focus({ preventScroll: true });
+  if (last?.disabled || (last === $("track") && run === null)) [$("cut"), $("ask"), $("confirm"), $("boot"), $("reset")].find((button) => !button.disabled).focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- Drawing
@@ -233,7 +235,7 @@ function startInPlace({ target }) {
 
 $("cut").onclick = cut;
 // The run waits while the button is down, so that the cut hits the step that the visitor has seen.
-$("cut").onpointerdown = () => run && pause();
+$("cut").onpointerdown = () => !$("cut").disabled && pause();
 $("pause").onclick = () => {
   if (isPaused) return goOn();
   pause();
@@ -241,6 +243,7 @@ $("pause").onclick = () => {
   $("spoken").textContent = $("status").textContent;
 };
 $("ask").onclick = () => play(device.begin(ASK, newSeed()));
+$("confirm").onclick = () => play(device.begin(CONFIRM, newSeed()));
 $("write").onclick = write;
 $("boot").onclick = () => play(device.begin(BOOT, newSeed()));
 $("track").onpointerdown = () => run && pause();

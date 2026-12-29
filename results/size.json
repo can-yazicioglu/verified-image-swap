@@ -11,6 +11,10 @@
     "L3": {
       "swap": 932,
       "helpers": 398
+    },
+    "Trial": {
+      "swap": 1174,
+      "helpers": 398
     }
   },
   "thumbv6m-none-eabi": {
@@ -24,6 +28,10 @@
     },
     "L3": {
       "swap": 784,
+      "helpers": 986
+    },
+    "Trial": {
+      "swap": 982,
       "helpers": 986
     }
   }

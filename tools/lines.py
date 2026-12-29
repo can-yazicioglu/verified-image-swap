@@ -5,9 +5,11 @@ first and last lines of traits and blocks.
     compiled                 the code that a normal build sees, without the lines that are marked as
                              trusted: the head of the trait `Flash` and the struct `Slots`
     trusted                  what a reader has to believe: everything that is marked as trusted, and the
-                             programs that tell the stories of the two theorems in theorems.rs, with
-                             the ghost variables in which they write down what happens
+                             programs that tell the stories of the theorems, see STORIES, with the
+                             ghost variables in which they write down what happens
     statements_and_proofs    everything else about the library
+    trial_...                the same three for the files of `Trial` and `Floor` alone, see TRIAL. The first
+                             three leave them out
     any_code_trusted         the same as `trusted` for the theorems about any code, in unsteady.rs
     any_code_proofs          their proofs, in calm.rs and votes.rs
 
@@ -34,8 +36,10 @@ COUNTED = {"Trusted", "Spec", "Proof", "Exec", "Proof Exec", "Definitions"}
 LEFT_OUT = {"", "Comment", "Directives", "Exec Directives", "Trusted Directives", "Layout"}
 COMPILED = {
     "copy.rs", "flash.rs", "slots.rs", "swap.rs", "marks/mod.rs", "marks/units.rs",
-    "marks/flag_and_marks.rs", "marks/rotating_records.rs", "marks/two_logs.rs",
+    "marks/flag_and_marks.rs", "marks/rotating_records.rs", "marks/two_logs.rs", "trial.rs", "floor.rs",
 }
+STORIES = {"theorems.rs", "trial_theorems.rs"}
+TRIAL = {"trial.rs", "trial_lemmas.rs", "trial_theorems.rs", "floor.rs"}
 
 
 def labels(path: Path) -> list[tuple[str, str]]:
@@ -83,15 +87,14 @@ def main() -> None:
     if not (TOOL / "bin" / "line_count").exists():
         source = ["--git", "https://github.com/verus-lang/verus", "--rev", COMMIT, "line_count"]
         subprocess.run(["cargo", "install", "--locked", "--root", TOOL, *source], cwd=ROOT, check=True)
-    lines = Counter(
-        compiled=0, trusted=0, statements_and_proofs=0, any_code_trusted=0, any_code_proofs=0
-    )
+    heaps = "compiled", "trusted", "statements_and_proofs", "trial_compiled", "trial_trusted"
+    lines = Counter(dict.fromkeys((*heaps, "trial_proofs", "any_code_trusted", "any_code_proofs"), 0))
     for path in sorted((ROOT / "src").rglob("*.rs")):
         name = path.relative_to(ROOT / "src").as_posix()
         rows = labels(path)
         source = [text for _, text in rows]
         trusted = lines_with(r"verus::trusted", source)
-        if name == "theorems.rs":
+        if name in STORIES:
             trusted |= written_down(source)
         compiled = set()
         if name in COMPILED:
@@ -103,12 +106,12 @@ def main() -> None:
                 lines["any_code_trusted" if at in trusted else "any_code_proofs"] += 1
                 continue
             is_code = "Exec" in kind or kind == "Definitions"
-            if at in trusted or is_code and name == "theorems.rs":
-                lines["trusted"] += 1
+            if at in trusted or is_code and name in STORIES:
+                lines["trial_trusted" if name in TRIAL else "trusted"] += 1
             elif is_code and at in compiled:
-                lines["compiled"] += 1
+                lines["trial_compiled" if name in TRIAL else "compiled"] += 1
             else:
-                lines["statements_and_proofs"] += 1
+                lines["trial_proofs" if name in TRIAL else "statements_and_proofs"] += 1
     for kind, number in lines.items():
         print(f"{number:6,}  {kind.replace('_', ' ')}")
     if "--write" in sys.argv:

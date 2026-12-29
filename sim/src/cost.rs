@@ -46,7 +46,7 @@ impl Steps {
     }
 }
 
-/// The steps of one update without a cut, and those of a boot after a cut.
+/// The steps of one update without a cut, and those of a boot after a cut. A trial is confirmed.
 pub fn of_layout(layout: Layout) -> (Steps, Steps) {
     let places = Places::new(Case {
         layout,
@@ -58,58 +58,62 @@ pub fn of_layout(layout: Layout) -> (Steps, Steps) {
     let program = library(&places);
     let mut device = Device::new(&places, &*program);
     let mut update = Steps::default();
+    let exchange = match layout {
+        Layout::Trial => Reply::OnTrial,
+        _ => Reply::Swapped,
+    };
     // The first update finds the marks as `format` has left them. All later ones are alike.
     for _ in 0..2 {
         update = Steps::default();
-        update.count(run(
-            &mut device,
-            Call::Ask,
-            &mut NoCuts,
-            End::Returned(Reply::Asked),
-        ));
-        update.count(run(
-            &mut device,
-            Call::Boot,
-            &mut NoCuts,
-            End::Returned(Reply::Swapped),
-        ));
+        update.count(run(&mut device, Call::Ask, Reply::Asked));
+        update.count(run(&mut device, Call::Boot, exchange));
+        if layout == Layout::Trial {
+            update.count(run(&mut device, Call::Confirm, Reply::Confirmed));
+        }
     }
     // The power fails when the last sector is copied and its mark is not yet set.
-    let steps = device.events.iter().filter_map(|event| match event {
-        Event::Step { op, .. } => Some(op.sector()),
-        Event::Read { .. } => None,
-    });
-    let copied = (1..).zip(steps).filter(|(_, sector)| sector.is_data());
-    let mut cut = CutAfter(copied.last().expect("an update copies data").0);
-    run(
-        &mut device,
-        Call::Ask,
-        &mut NoCuts,
-        End::Returned(Reply::Asked),
-    );
-    run(&mut device, Call::Boot, &mut cut, End::PowerCut);
+    run(&mut device, Call::Ask, Reply::Asked);
+    let end = device.call(Call::Boot, &mut CutAfterLastCopy);
+    assert_eq!(end, End::PowerCut);
     let mut after_a_cut = Steps::default();
-    after_a_cut.count(run(
-        &mut device,
-        Call::Boot,
-        &mut NoCuts,
-        End::Returned(Reply::Swapped),
-    ));
+    after_a_cut.count(run(&mut device, Call::Boot, exchange));
     (update, after_a_cut)
 }
 
-/// Runs a call that has to end in this way.
-fn run<'d>(device: &'d mut Device, call: Call, fate: &mut dyn Fate, end: End) -> &'d [Event] {
-    assert_eq!(device.call(call, fate), end);
+/// The steps of a trial that nobody confirms: the request, the exchange and the way back. As in `of_layout`
+/// these are the steps of the second one.
+pub fn of_way_back() -> Steps {
+    let places = Places::new(Case {
+        layout: Layout::Trial,
+        contract: Contract::C1,
+        image_sectors: IMAGE_SECTORS,
+        units: UNITS,
+    });
+    let program = library(&places);
+    let mut device = Device::new(&places, &*program);
+    let mut steps = Steps::default();
+    for _ in 0..2 {
+        steps = Steps::default();
+        steps.count(run(&mut device, Call::Ask, Reply::Asked));
+        steps.count(run(&mut device, Call::Boot, Reply::OnTrial));
+        steps.count(run(&mut device, Call::Boot, Reply::WentBack));
+    }
+    steps
+}
+
+/// Runs a call without a cut. It has to give this answer.
+fn run<'d>(device: &'d mut Device, call: Call, reply: Reply) -> &'d [Event] {
+    assert_eq!(device.call(call, &mut NoCuts), End::Returned(reply));
     &device.events
 }
 
-/// Cuts the power right after this step.
-struct CutAfter(u32);
+/// Cuts the power when the last unit of the last sector is copied.
+struct CutAfterLastCopy;
 
-impl Fate for CutAfter {
-    fn power(&mut self, step: u32, _op: Op) -> Option<Cut> {
-        (step == self.0).then_some(Cut::After)
+impl Fate for CutAfterLastCopy {
+    fn power(&mut self, _step: u32, op: Op) -> Option<Cut> {
+        let (sector, unit) = (Sector::B(IMAGE_SECTORS - 1), UNITS - 1);
+        matches!(op, Op::Program(s, u, _) if (s, u) == (sector, unit)).then_some(Cut::After)
     }
 
     fn shaky_read(&mut self, _read: u32, _sector: Sector, _unit: u32, left: Content) -> Content {
@@ -142,6 +146,10 @@ pub fn table() -> String {
             after_a_cut.columns().each_ref().map(String::as_str),
         );
     }
+    text += &row(
+        "    if it goes back",
+        of_way_back().columns().each_ref().map(String::as_str),
+    );
     for paragraph in [
         "An update is a request and a boot that carries it out, both without a cut, on a device \
          that was updated before.",
@@ -150,6 +158,9 @@ pub fn table() -> String {
          place it also makes the copies that are still missing, for the price that they have in \
          an update. This boot of L3 turns the pointer to log 1. One that turns it back to log 0 \
          needs one program step less.",
+        "A trial is confirmed, which is part of its price here. If it goes back, the price is that of \
+         the request and of two boots. In both cases every second trial takes one program step more \
+         or less to turn the pointer.",
     ] {
         text += &format!("\n{}\n", wrap(paragraph, 80).join("\n"));
     }

@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from . import __main__ as command_line
+from . import updates
 from . import wrong_layouts as wrong
 from .calls import with_every_choice
 from .flash import (
@@ -48,7 +49,7 @@ from .graph import (
     Event,
     Failure,
 )
-from .layouts import LAYOUTS, SIZES, FlagAndMarks, RotatingRecords, Swap, TwoLogs
+from .layouts import LAYOUTS, SIZES, FlagAndMarks, RotatingRecords, Swap, Trial, TwoLogs
 from .replay import Images, Mismatch, ScriptedFlash, replay
 from .runs import write_run
 from .search import (
@@ -62,6 +63,7 @@ from .search import (
     shortest_run,
 )
 from .sectors import put
+from .trial import Situation, TrialCell, cell_of
 
 C1, C2, C3 = CONTRACTS.values()
 
@@ -71,6 +73,7 @@ L1_C2_FAILS: Fails = ((1, 3), (1, 4), (1, 4))
 L1_C3_FAILS: Fails = ((1, 3), (1, 3), (1, 4))
 L2_FAILS: Fails = (None, (1, 3), (1, 3))
 L3_FAILS: Fails = (None, (1, 3), (1, 4))
+TRIAL_FAILS: Fails = (None, (1, 3), (1, 5))
 # For each layout and U with n = 1: the number of states under C1, C2 and C3, or
 # how the case fails.
 RESULTS: dict[tuple[str, int], tuple[int | Fails, ...]] = {
@@ -80,6 +83,8 @@ RESULTS: dict[tuple[str, int], tuple[int | Fails, ...]] = {
     ("L3", 4): (106_175, 103_853, L3_FAILS),
     ("L3", 2): (18_549, 17_501, L3_FAILS),
     ("L3", 3): (48_569, 47_255, L3_FAILS),
+    ("Trial", 2): (52_424, 49_580, TRIAL_FAILS),
+    ("Trial", 3): (139_136, 135_248, TRIAL_FAILS),
 }
 
 EXAMPLE = """
@@ -119,6 +124,31 @@ power on
 power on
   read 3 of boot, G[1][1], shows ONES
   boot returns SWAPPED
+  lost B[0]
+"""
+
+# The same after a trial that nobody confirmed. Here the last mark of the way back was cut.
+OLD_COPY_AFTER_A_TRIAL = """
+layout Trial
+contract C3
+n 1
+U 2
+failure image-lost
+
+power on
+  boot returns NOTHING_TO_DO
+  ask returns ASKED
+power on
+  boot returns ON_TRIAL
+power on
+  boot is cut during step 18, program G[1][1] ZEROS, leaves GARBAGE
+power on
+  read 3 of boot, G[1][1], shows GARBAGE
+  boot returns NOTHING_TO_DO
+  new image in B
+power on
+  read 3 of boot, G[1][1], shows ONES
+  boot returns WENT_BACK
   lost B[0]
 """
 
@@ -218,6 +248,8 @@ class UnsteadyImages(PowerCuts):
 class SearchTest(unittest.TestCase):
     def test_two_swaps_without_cuts_at_every_size(self) -> None:
         for swap in (LAYOUTS[layout](*size) for layout in SIZES for size in SIZES[layout]):
+            if isinstance(swap, Trial):
+                continue
             flash = ScriptedFlash(swap, C2)
             images = Images(flash, swap)
             swap.format(flash)
@@ -230,6 +262,30 @@ class SearchTest(unittest.TestCase):
                     images.replace_b()
                     self.assertEqual(images.order(), order)
                     self.assertEqual(flash.sectors["T"], [Unit(GARBAGE)] * swap.units)
+
+    def test_trials_without_cuts_at_every_size(self) -> None:
+        for size in SIZES["Trial"]:
+            swap = Trial(*size)
+            flash = ScriptedFlash(swap, C2)
+            images = Images(flash, swap)
+            swap.format(flash)
+            for calls, results, order in [
+                (["boot", "confirm"], ["NOTHING_TO_DO", "NO_TRIAL"], "XY"),
+                (["ask", "confirm", "boot", "ask"], ["ASKED", "NO_TRIAL", "ON_TRIAL"], "YX"),
+                (["boot", "boot", "confirm"], ["WENT_BACK", "NOTHING_TO_DO", "NO_TRIAL"], "XY"),
+                (["ask", "boot", "confirm"], ["ASKED", "ON_TRIAL", "CONFIRMED"], "YX"),
+                (["boot", "ask", "boot"], ["NOTHING_TO_DO", "ASKED", "ON_TRIAL"], "XY"),
+                (["ask", "boot"], ["ALREADY_DUE", "WENT_BACK"], "YX"),
+            ]:
+                with self.subTest(size=size, calls=calls):
+                    flash.begin([])
+                    found = []
+                    for call in calls:
+                        found.append(getattr(swap, call)(flash))
+                        if call == "boot" and found[-1] != "ON_TRIAL":
+                            images.replace_b()
+                    self.assertEqual(found[: len(results)], results)
+                    self.assertEqual(images.order(), order)
 
     def test_every_series_of_choices(self) -> None:
         series = with_every_choice(lambda choose: [choose("ab"), *map(choose, ["cd", "efg"])])
@@ -269,6 +325,18 @@ class SearchTest(unittest.TestCase):
                 edges = cell.successors((unchanged, Due(order), BOOTED))
                 self.assertNotIn(Event("new image"), [event for _, event, _ in edges])
 
+    def test_no_new_image_on_trial(self) -> None:
+        """The flash is the same in both cases. T holds a copy of slot B, as after any
+        swap. On trial this is the image to go back to."""
+        cell = TrialCell(Trial(1, 2), C3)
+        slots, marks = cell.complete["YX"], cell.start()[0][3:]
+        state = (*slots, slots[1], *marks)
+        cases = (Situation("YX", "idle"), 1), (Situation("XY", "on trial"), 0)
+        for situation, new_images in cases:
+            edges = cell.successors((state, frozenset({situation}), BOOTED))
+            events = [event for _, event, _ in edges]
+            self.assertEqual(events.count(Event("new image")), new_images, situation)
+
     def test_the_states_that_new_images_add(self) -> None:
         """Worked out on paper for L2 with one unit. After a swap T holds a copy of slot B,
         and a new image turns it into garbage. When a swap is due, a cut erase of T does the
@@ -284,7 +352,7 @@ class SearchTest(unittest.TestCase):
             states = {state for state, _, code in explore(cell, EVERY_KIND)[2] if code == POWER_ON}
             return {tuple(map(cell.table.sector, state)) for state in states}
 
-        with mock.patch.object(Cell, "with_new_image", lambda _, state: state):
+        with mock.patch.object(Cell, "with_new_image", lambda _, state, due: state):
             without = power_on_states()
         added = set()
         contents: list[Content] = [ONES, GARBAGE, 0, 2, 3]
@@ -393,17 +461,21 @@ def random_run(cell: Cell, choice: random.Random) -> Run:
 class RunTest(unittest.TestCase):
     def test_random_runs_come_true(self) -> None:
         """The graph and the replay must agree, also far from the shortest runs."""
-        choice, written = random.Random(1), list[str]()
+        choice, written = random.Random(1), {name: list[str]() for name in LAYOUTS}
         l1, l2, l3 = FlagAndMarks(1, 3), RotatingRecords(1, 1), TwoLogs(1, 2)
-        for swap, contract in 25 * [(l1, C2), (l1, C3), (l2, C3), (l3, C3)]:
-            run = random_run(Cell(swap, contract, carry_on=True, grouped=False), choice)
+        trial = Trial(1, 2)
+        # Only about one run in a hundred reads a shaky unit of T, so there have to be many.
+        for swap, contract in 75 * [(l1, C2), (l1, C3), (l2, C3), (l3, C3), (trial, C3)]:
+            run = random_run(cell_of(swap)(swap, contract, carry_on=True, grouped=False), choice)
             if run.failure.kind not in (REFUSED, UNTRUE):  # section 7 has no file for them
                 lines = write_run(run)
                 self.assertTrue(replay(lines, []).startswith(run.failure.kind), lines)
-                written += lines
-        patterns = r"read \d+ of boot, T\[\d\], shows", "goes on after", "is cut after", "new image"
-        for pattern in patterns:
-            self.assertTrue(any(re.search(pattern, line) for line in written), pattern)
+                written[swap.name] += lines
+        every_line = [line for lines in written.values() for line in lines]
+        for pattern in (r"read \d+ of boot, T\[\d\], shows", "goes on after", "is cut after"):
+            self.assertTrue(any(re.search(pattern, line) for line in every_line), pattern)
+        for name, lines in written.items():
+            self.assertIn("  new image in B", lines, name)
 
     def test_the_example_of_the_specification(self) -> None:
         told: list[str] = []
@@ -420,6 +492,30 @@ class RunTest(unittest.TestCase):
         # Without the new image the copy in T is the same as slot B, and it does no harm.
         with self.assertRaises(Mismatch):
             replay(OLD_COPY.replace("  new image in B\n", "").splitlines(), [])
+
+    def test_what_can_follow_a_boot_with_trials(self) -> None:
+        """A new image can stand before ask() and before confirm(). On trial it is refused,
+        although the rest of the run would come true. That holds for ask() and confirm()
+        after the same boot() as well."""
+        line = "  new image in B\n"
+        told = "image-lost after 1 power cut and 5 power-ons"
+        self.assertEqual(replay(OLD_COPY_AFTER_A_TRIAL.splitlines(), []), told)
+        idle, tried = "  boot returns NOTHING_TO_DO\n", "  boot returns ON_TRIAL\n"
+        ask, answer = "  ask returns ASKED\n", "  confirm returns NO_TRIAL\n"
+        confirm = "  read 3 of confirm, G[1][1], shows GARBAGE\n" + answer
+        for old, new in ((ask, line + ask), (line, line + confirm)):
+            with self.subTest(old=old, new=new):
+                altered = OLD_COPY_AFTER_A_TRIAL.replace(old, new)
+                self.assertEqual(replay(altered.splitlines(), []), told)
+        for old, new in (
+            (line, ""),
+            (idle + line, line + idle),
+            (line, confirm + line),
+            (tried, tried + line),
+            (ask, ask + answer),
+        ):
+            with self.subTest(old=old, new=new), self.assertRaises(Mismatch):
+                replay(OLD_COPY_AFTER_A_TRIAL.replace(old, new).splitlines(), [])
 
     def test_an_image_with_a_shaky_unit_is_not_complete(self) -> None:
         result = replay(SHAKY_COPY.splitlines(), [])
@@ -535,6 +631,33 @@ class RunTest(unittest.TestCase):
                 replay(file.read_text(encoding="utf-8").splitlines(), [])
 
 
+class UpdatesTest(unittest.TestCase):
+    def after(self, now: Situation, versions: tuple[int, int]) -> set[object]:
+        """What a power-on without a cut can leave, when the lowest version is 2."""
+        device = updates.Device(now, versions, lowest=2, kept=2)
+        ways = updates.power_on(device, updates.RIGHT)
+        return {left if isinstance(left, str) else left[:2] for is_cut, left in ways if not is_cut}
+
+    def test_what_goes_wrong_with_each_way_to_use_the_number(self) -> None:
+        found = [outcome[1:] for outcome in updates.examine_all()]
+        self.assertEqual(found, [(None, None), (0, None), (None, 0), (1, None), (None, 0)])
+
+    def test_new_images_of_every_version(self) -> None:
+        """Image X is in slot A and has version 2. When nothing is on trial, Y can get
+        any version, and the application asks for a trial of it or not."""
+        idle, asked, on_trial = (Situation("XY", phase) for phase in ("idle", "asked", "on trial"))
+        expected = {(now, (2, v)) for now in (idle, asked) for v in (1, 2, 3)}
+        self.assertEqual(self.after(idle, (2, 1)), expected)
+        # On trial Y does nothing, or it confirms itself. Then slot B is free for the next image.
+        confirmed = [Situation("YX", phase) for phase in ("idle", "asked")]
+        free = {(now, (v, 3)) for now in confirmed for v in (1, 2, 3)} | {(confirmed[0], (2, 3))}
+        self.assertEqual(self.after(asked, (2, 3)), {(on_trial, (2, 3))} | free)
+        # If Y is older, it does not run at all.
+        self.assertEqual(self.after(asked, (2, 1)), {(on_trial, (2, 1))})
+        # After the way back slot B is free again.
+        self.assertEqual(self.after(on_trial, (2, 3)), expected)
+
+
 class CommandTest(unittest.TestCase):
     def call(self, *arguments: object) -> tuple[int, str]:
         with redirect_stdout(io.StringIO()) as printed:
@@ -547,12 +670,13 @@ class CommandTest(unittest.TestCase):
             code, table = self.call("explore", "--quick", "--json", results, "--runs", runs)
             self.assertEqual(code, 0)
             self.assertIn("L3 under C2  1   4       103,853  holds       -     -     -", table)
+            self.assertIn("  raise it to the image that is kept             nothing\n", table)
             cases = json.loads(results.read_text(encoding="utf-8"))["cases"]
             self.assertEqual({tuple(case) for case in cases}, {Case._fields})
             files = sorted(runs.iterdir())
-            self.assertEqual((len(cases), len(files)), (18, 6))
+            self.assertEqual((len(cases), len(files)), (27, 7))
             code, printed = self.call("replay", *files)
-            self.assertEqual((code, len(printed.splitlines())), (0, 6))
+            self.assertEqual((code, len(printed.splitlines())), (0, 7))
             text = files[0].read_text(encoding="utf-8")
             files[0].write_text(text.replace("leaves ONES", "leaves ZEROS"), encoding="utf-8")
             self.assertEqual(self.call("replay", "--steps", *files)[0], 1)
@@ -578,7 +702,7 @@ class CommandTest(unittest.TestCase):
 
     def test_an_unexpected_verdict_gives_exit_code_1(self) -> None:
         expected = mock.patch.object(command_line, "EXPECTED_TO_HOLD", {("L1", "C2")})
-        with expected, mock.patch.dict(SIZES, L2=[], L3=[]):
+        with expected, mock.patch.dict(SIZES, L2=[], L3=[], Trial=[]):
             code, printed = self.call("explore", "--quick")
         self.assertEqual(code, 1)
         self.assertIn("NOT EXPECTED: L1 under C1 holds", printed)

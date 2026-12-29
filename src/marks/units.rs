@@ -45,7 +45,14 @@ pub fn zeros<const W: usize>() -> (data: [u8; W])
     ensures
         is_zeros(data),
 {
-    [0;W]
+    all(0)
+}
+
+fn all<T: Copy, const W: usize>(value: T) -> (data: [T; W])
+    ensures
+        forall|i: int| 0 <= i < W ==> #[trigger] data[i] == value,
+{
+    [value;W]
 }
 
 pub proof fn not_both<const W: usize>(data: [u8; W])

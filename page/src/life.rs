@@ -11,7 +11,10 @@ use power_cuts::search::Search;
 use power_cuts::torn;
 use power_cuts::written::{lines_of, Line, WrittenRun};
 
-/// The smallest flash on which each layout has room for all marks in one sector.
+/// The calls, with the numbers that the page uses for them.
+const CALLS: [Call; 3] = [Call::Boot, Call::Ask, Call::Confirm];
+
+/// The smallest flash on which L1 and L3 have room for all marks in one sector.
 const IMAGE_SECTORS: u32 = 1;
 const UNITS: u32 = 4;
 
@@ -43,8 +46,8 @@ impl Run {
         self.events.iter().filter(is_step).count() as u32
     }
 
-    pub fn is_request(&self) -> bool {
-        self.call == Call::Ask
+    pub fn call_as_number(&self) -> u32 {
+        self.call as u32
     }
 
     pub fn end_as_number(&self) -> u32 {
@@ -54,6 +57,10 @@ impl Run {
             End::Returned(Reply::AlreadyDue) => 2,
             End::Returned(Reply::Asked) => 3,
             End::PowerCut => 4,
+            End::Returned(Reply::OnTrial) => 5,
+            End::Returned(Reply::WentBack) => 6,
+            End::Returned(Reply::NoTrial) => 7,
+            End::Returned(Reply::Confirmed) => 8,
             End::Forbidden | End::Fault(_) => unreachable!("{:?}", self.end),
         }
     }
@@ -96,7 +103,7 @@ impl Life {
             flash: Shown::new(&places, memory),
             places,
             program,
-            due: Due::at_rest(Order::XY),
+            due: Due::at_rest(case.layout, Order::XY),
             power_ons: Vec::new(),
             failure: None,
         };
@@ -118,9 +125,10 @@ impl Life {
         self.places.used_units(sector as usize)
     }
 
-    /// Runs a boot (0) or a request (1) on the present flash, with a cut in this step or without one.
+    /// Runs a boot (0), a request (1) or a confirmation (2) on the present flash, with a cut in this step
+    /// or without one.
     pub fn try_call(&self, call: u32, cut_at: u32, damage: u32, seed: u32) -> Run {
-        let call = [Call::Boot, Call::Ask][call as usize];
+        let call = CALLS[call as usize];
         let damage = [Damage::LooksErased, Damage::LooksFinished, Damage::Garbage][damage as usize];
         let mut fate = Visitor {
             places: &self.places,
@@ -167,17 +175,23 @@ impl Life {
         };
         match (run.call, reply) {
             (Call::Boot, Some(reply)) => self.judge(reply),
-            (Call::Boot, None) => 0,
-            (Call::Ask, reply) => {
-                self.due = reply.map_or(self.due.after_cut(), |reply| self.due.after(reply));
+            (call, None) => {
+                self.due = self.due.after_cut(call);
+                0
+            }
+            (call, Some(reply)) => {
+                self.due = self.due.after(call, reply);
                 0
             }
         }
     }
 
     /// After a boot that got through the application writes a new image to slot B. Gives its version, or
-    /// 0 if an image is lost already.
+    /// 0 if an image is lost already, or if slot B holds the image to go back to.
     pub fn write_new_image(&mut self) -> u32 {
+        if self.due.order_at_rest().is_none() {
+            return 0;
+        }
         let version = self.flash.write_new_image(&self.places);
         let lines = self.power_ons.last_mut().expect("a boot comes first");
         // One after the other is the same as only the last one.
@@ -193,7 +207,7 @@ impl Life {
         let right = self.due.right_orders(reply);
         let (verdict, failure) = match Order::of(&self.places, units) {
             Some(order) => {
-                self.due = Due::at_rest(order);
+                self.due = self.due.after_boot(reply, order);
                 (u32::from(!right.contains(&order)), Failure::WrongOrder)
             }
             None => (2, Failure::ImageLost),
@@ -266,7 +280,11 @@ impl Life {
         let mut life = Life::of(self.places.case);
         let (mut made, mut may_ask) = (0, true);
         while made < cuts {
-            let call = u32::from(may_ask && random.below(2) == 0);
+            let others = self.places.case.calls();
+            let call = match may_ask && random.below(2) == 0 {
+                true => others[random.below(others.len() as u32) as usize] as u32,
+                false => 0,
+            };
             let seed = random.next();
             let mut run = life.try_call(call, 0, 0, seed);
             let steps = run.steps();

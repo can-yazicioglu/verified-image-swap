@@ -1,7 +1,10 @@
 {
-  "compiled": 406,
+  "compiled": 419,
   "trusted": 479,
-  "statements_and_proofs": 2232,
+  "statements_and_proofs": 2828,
+  "trial_compiled": 126,
+  "trial_trusted": 451,
+  "trial_proofs": 1204,
   "any_code_trusted": 166,
   "any_code_proofs": 1192
 }

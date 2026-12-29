@@ -97,7 +97,7 @@ figcaption { font-size: 0.9rem; margin-top: 12px; padding-top: 10px; border-top:
 #choices fieldset { display: block; margin: 0 0 22px; border-bottom: 1px solid; }
 #choices legend { float: none; width: 100%; font-weight: 700; padding-bottom: 6px; border-bottom: 2px solid; }
 #choices label {
-  display: grid; grid-template-columns: auto 1.7em 1fr; gap: 0 5px; padding: 9px 6px; cursor: pointer;
+  display: grid; grid-template-columns: auto 2.4em 1fr; gap: 0 5px; padding: 9px 6px; cursor: pointer;
 }
 #choices label + label { border-top: 1px solid var(--rule); }
 #choices label:has(input:checked) { background: var(--chosen); }

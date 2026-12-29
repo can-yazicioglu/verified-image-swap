@@ -17,7 +17,7 @@ fn case(layout: Layout, contract: Contract, image_sectors: u32, units: u32) -> C
 }
 
 /// Power-on states of the cases that hold, and all ways to cut the runs that start there.
-const COUNTED: [(Layout, Contract, u32, u32, u64, u64); 11] = [
+const COUNTED: [(Layout, Contract, u32, u32, u64, u64); 17] = [
     (Layout::L1, Contract::C1, 1, 3, 2_140, 154_832),
     (Layout::L2, Contract::C1, 1, 1, 732, 55_944),
     (Layout::L2, Contract::C1, 1, 2, 9_384, 841_968),
@@ -29,6 +29,12 @@ const COUNTED: [(Layout, Contract, u32, u32, u64, u64); 11] = [
     (Layout::L3, Contract::C2, 1, 2, 17_501, 2_280_536),
     (Layout::L3, Contract::C2, 1, 3, 47_255, 7_636_424),
     (Layout::L3, Contract::C2, 1, 4, 103_853, 24_131_968),
+    (Layout::Trial, Contract::C1, 1, 2, 52_424, 7_836_026),
+    (Layout::Trial, Contract::C1, 1, 3, 139_136, 26_379_930),
+    (Layout::Trial, Contract::C1, 1, 7, 3_374_130, 5_228_869_396),
+    (Layout::Trial, Contract::C2, 1, 2, 49_580, 7_387_252),
+    (Layout::Trial, Contract::C2, 1, 3, 135_248, 25_569_728),
+    (Layout::Trial, Contract::C2, 1, 7, 3_324_882, 5_151_023_086),
 ];
 
 fn cuts(findings: &Findings) -> [Option<u32>; 3] {
@@ -43,7 +49,7 @@ fn cuts(findings: &Findings) -> [Option<u32>; 3] {
 #[test]
 fn quick_exploration() {
     let outcomes: Vec<Outcome> = cases(true).into_iter().map(Outcome::of).collect();
-    assert_eq!(outcomes.len(), 18);
+    assert_eq!(outcomes.len(), 27);
     for Outcome { case, findings, .. } in &outcomes {
         // Smallest numbers of cuts: a forbidden step, the wrong order, a lost image.
         let expected = match (case.contract, case.layout) {
@@ -81,6 +87,7 @@ fn keeping_torn_contents_together_changes_no_number() {
         case(Layout::L3, Contract::C2, 1, 2),
         case(Layout::L3, Contract::C2, 1, 3),
         case(Layout::L3, Contract::C3, 1, 4),
+        case(Layout::Trial, Contract::C2, 1, 3),
     ];
     for case in sizes {
         let places = Places::new(case);

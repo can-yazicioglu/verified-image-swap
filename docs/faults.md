@@ -4,8 +4,8 @@ A check that never fails says little. So `make faults` plants the faults of
 [`faults/faults.toml`](../faults/faults.toml) one at a time in a copy of the repository, and looks at
 what the checks say.
 
-There are 117 of them in the code, the statements, the definitions and one proof, and
-59 more in the checks themselves.
+There are 155 of them in the code, the statements, the definitions and one proof, and
+63 more in the checks themselves.
 
 The faults are slips that are easy to make: a missing or a wrong step, a wrong order, a wrong number, a
 promise that says too little. They show that the checks can fail, not that nothing else could get
@@ -19,7 +19,7 @@ same file, and `make faults` compares.
   way than without the fault, for images of one sector.
 - **Verus refuses**: the functions whose proof does not go through any more.
 
-The proofs miss one of these 39 faults, and the power cuts 10. The table says
+The proofs miss one of these 50 faults, and the power cuts 14. The table says
 why.
 
 | Fault | The power cuts find | Verus refuses |
@@ -58,6 +58,17 @@ why.
 | The marks may lie in the scratch sector | nothing. The search uses only sectors that fit. | `Swap::checked` |
 | The end of a slot is computed with an overflow | nothing. It takes a sector number close to the largest one. | `Slots::fit_in` |
 | A number is written with two bytes only | nothing. It takes an image of more than 21,845 sectors. | `units::write_number` |
+| A trial has no way back | Trial under C1: ask must not return ASKED, without a cut | `Trial::new` |
+| The way back from a trial is not told from the exchange | Trial under C1: access to unit 0 of sector 2, which is not in use, without a cut | `Trial::boot` |
+| A boot does not stop for the trial | Trial under C1: access to unit 0 of sector 2, which is not in use, without a cut | `Trial::boot` |
+| A trial that is confirmed ends one copy too early | Trial under C1: boot must not return WENT_BACK, without a cut | `Trial::confirm` |
+| A trial can be confirmed before the images are exchanged | nothing. The search confirms only after a boot, and then no exchange is under way. | `Trial::confirm` |
+| A request in a trial starts another one | Trial under C1: ask must not return ASKED, without a cut | `Trial::request` |
+| The answers of a trial are mixed up | Trial under C1: boot must not return WENT_BACK, without a cut | `Trial::boot` |
+| The lowest version can be set to a lower one | Floor under C1: a lower version than before without a cut | `Floor::raise` |
+| The number of an erased sector raises the lowest version | nothing. The search uses the versions 0 to 3. | `Floor::raise` |
+| An image below the lowest version may run | nothing. The search reads the number and raises it. It does not ask whether an image may run. | `Floor::allows` |
+| The number of an erased sector counts as a version | nothing. The search uses the versions 0 to 3. | `Floor::raise`, `trial_lemmas::one_more_moment` |
 | The last unit of a sector is not copied | L1 under C1: a lost image without a cut | `copy::copy_sector` |
 | One byte of a unit is lost | L1 under C1: a lost image without a cut | `copy::copy_sector` |
 | The fifth byte of a unit is lost | nothing. The search uses units of four bytes. | `copy::copy_sector` |
@@ -82,11 +93,17 @@ Tests in [`sim/tests/`](../sim/tests) find what the power cuts miss:
   - The end of a slot is computed with an overflow
 - `images_with_many_sectors_are_exchanged_as_well`:
   - A number is written with two bytes only
+- `a_confirmation_in_the_middle_changes_nothing`:
+  - A trial can be confirmed before the images are exchanged
+- `an_erased_slot_has_no_version`:
+  - The number of an erased sector raises the lowest version
+  - An image below the lowest version may run
+  - The number of an erased sector counts as a version
 
 ## In the statements, the definitions and a proof
 
 With these faults the compiled code is the same as before. Only the proofs can notice them, and they
-notice all 78.
+notice all 105.
 
 | Fault | Verus refuses |
 |---|---|
@@ -95,7 +112,7 @@ notice all 78.
 | The price of L3 allows 200 erases for each cut | `witness::one_update_of_any_device` |
 | The price of L3 is one erase too low | `theorems::one_update` |
 | The application writes a new image only if a cut hits all of its sectors | `witness::a_new_image_can_be_anything` |
-| One of the two images may get lost | `lemmas::one_more_day`, `theorems::exchange`, `witness::images_show`, `witness::one_day`, `witness::sector_by_sector` |
+| One of the two images may get lost | `lemmas::one_more_day`, `theorems::exchange`, `trial_lemmas::one_more_moment`, `trial_theorems::try_once`, `witness::images_show`, `witness::one_day`, `witness::one_moment`, `witness::sector_by_sector` |
 | One update exchanges the images even if the request was cut | `theorems::one_update` |
 | One update says nothing about the images if the request was cut | `witness::an_update`, `witness::one_update_of_any_device` |
 | A request that was cut always counts | `lemmas::one_more_day` |
@@ -104,11 +121,11 @@ notice all 78.
 | The theorems say nothing about L1 | `witness::any_places_fit`, `witness::fits_the_test` |
 | One update counts on two images that are different | `witness::an_update`, `witness::one_update_of_any_device` |
 | The theorems are about L2 in sectors of at most ten units only | `witness::any_places_fit` |
-| The theorems are about images of one or two sectors only | `witness::any_places_fit`, `witness::fits_the_test` |
+| The theorems are about images of one or two sectors only | `witness::any_places_fit`, `witness::fits_the_test`, `witness::these_places_fit` |
 | One update promises something about images of up to three sectors only | `witness::one_update_of_any_device` |
 | Without a cut one update gets through with small images only | `witness::one_update_of_any_device` |
 | In a life only images of up to three sectors stay without a request | `theorems::live`, `witness::one_day_of_any_device` |
-| Only the sectors of a small flash count as untouched | `witness::any_life_of_any_device`, `witness::one_update_of_any_device`, `witness::others_are_untouched` |
+| Only the sectors of a small flash count as untouched | `witness::any_life_of_any_device`, `witness::any_trials_of_any_device`, `witness::any_updates_of_any_device`, `witness::one_trial_of_any_device`, `witness::one_update_of_any_device`, `witness::others_are_untouched`, `witness::some_updates` |
 | With a new image any sector may change if the images have more than three | `witness::one_day_of_any_device` |
 | Any number of power-ons can go by before the first day of large images | `witness::any_life_of_any_device` |
 | Cuts are not counted if the images have more than three sectors | `theorems::live`, `witness::one_day_of_any_device` |
@@ -116,24 +133,51 @@ notice all 78.
 | A life with more than two wishes may end before the last one | `witness::any_life_of_any_device` |
 | The last day of a life need not say how many cuts are left | `witness::any_life_of_any_device` |
 | The theorems are about slots that lie side by side only | `witness::any_places_fit` |
-| The first sectors are left out of what is untouched | `witness::any_life_of_any_device`, `witness::one_update_of_any_device`, `witness::others_are_untouched` |
-| All sectors count as untouched | `witness::a_life`, `witness::an_update`, `witness::any_life_of_any_device`, `witness::one_update_of_any_device`, `witness::others_are_untouched` |
-| Images that are in place count as exchanged | `witness::exchanged_is_not_in_place`, `witness::images_show`, `witness::one_day`, `witness::sector_by_sector` |
+| The first sectors are left out of what is untouched | `witness::any_life_of_any_device`, `witness::any_trials_of_any_device`, `witness::any_updates_of_any_device`, `witness::one_trial_of_any_device`, `witness::one_update_of_any_device`, `witness::others_are_untouched` |
+| All sectors count as untouched | `witness::a_life`, `witness::a_trial`, `witness::an_update`, `witness::any_life_of_any_device`, `witness::any_trials_of_any_device`, `witness::any_updates_of_any_device`, `witness::one_trial_of_any_device`, `witness::one_update_of_any_device`, `witness::others_are_untouched`, `witness::some_trials`, `witness::some_updates` |
+| Images that are in place count as exchanged | `witness::exchanged_is_not_in_place`, `witness::images_show`, `witness::one_day`, `witness::one_moment`, `witness::sector_by_sector` |
+| In a trial a confirmation that was cut always counts | `trial_lemmas::one_more_moment` |
 | In a life boots can fail without a cut | `theorems::live`, `witness::one_day`, `witness::one_day_of_any_device` |
+| Nothing is said about a confirmation that got through | `witness::one_moment`, `witness::one_moment_of_any_device` |
+| An image on trial that says nothing may stay | `witness::one_moment`, `witness::one_moment_of_any_device` |
+| A trial may be left out although there was no cut | `witness::one_moment`, `witness::one_moment_of_any_device` |
+| In a life with trials boots can fail without a cut | `trial_lemmas::the_first_is_left_out`, `witness::one_moment`, `witness::one_moment_of_any_device` |
+| The application writes to slot B while an image is on trial | `trial_theorems::application` |
+| An image is kept although nobody has confirmed it | `trial_theorems::application` |
+| One trial may end with an image that does not work | `witness::a_trial`, `witness::one_trial_of_any_device` |
+| One trial speaks only of images of up to three sectors | `witness::one_trial_of_any_device` |
+| Trials work only for images of up to three sectors | `witness::any_trials_of_any_device` |
+| A trial of a longer image may be left out without a cut | `witness::one_moment_of_any_device` |
+| With longer images the application may do something else than it wishes to | `trial_theorems::live`, `witness::moments_of_any_device` |
+| A life with longer images may end before the last wish | `witness::moments_of_any_device` |
+| A higher version counts even if raising it was cut | `Floor::raise` |
+| The boot loader raises the lowest version to that of an image on trial | `trial_theorems::boot_loader` |
+| The boot loader raises the lowest version only if nothing is on trial | `trial_theorems::boot_loader` |
+| The boot loader starts every image | `trial_theorems::boot_loader` |
+| Updates work only for images of up to three sectors | `witness::any_updates_of_any_device` |
+| With longer images nothing is said about which of them run | `witness::any_updates_of_any_device` |
+| An image on trial may be refused although it is not older | `witness::any_updates_of_any_device`, `witness::some_updates` |
+| The lowest version may lie in a slot | `trial_lemmas::places_fit` |
+| Something else can write to the lowest version as well | `trial_theorems::all_else_may_change` |
+| Whatever is written, no image starts that is older than one on trial before it | `trial_theorems::whatever_is_written`, `witness::some_starts`, `witness::whatever_is_written_of_any_device` |
+| Whatever is written, only the next image that starts is not older | `witness::some_starts`, `witness::whatever_is_written_of_any_device` |
+| Whatever is written, the theorem speaks only of images of up to three sectors | `witness::whatever_is_written_of_any_device` |
 | In the story of a life the application gives up after a boot that was cut | `theorems::live` |
 | In the story of a life nobody asks for a swap | `theorems::live` |
 | The price of an update holds for small images only | `witness::one_update_of_any_device` |
 | In the story of a life the application writes to slot B after it has asked | `theorems::live` |
-| A new image can change other sectors as well | `Swap::a_new_image_may_come`, `witness::one_day`, `witness::one_day_of_any_device` |
+| A new image can change other sectors as well | `Swap::a_new_image_may_come`, `Trial::a_new_image_may_come`, `trial_theorems::all_else_may_change`, `witness::one_day`, `witness::one_day_of_any_device` |
 | L3 keeps to its price only if one log has much more room than it needs | `witness::one_update_of_any_device` |
 | The price of an update is left out | `witness::one_update_of_any_device` |
 | A boot that finds nothing to do may leave its traces | `witness::one_boot_of_any_swap` |
 | A boot that finds nothing to do may erase | `witness::one_boot_of_any_swap` |
 | A cut may throw a boot back | `witness::one_boot_of_any_swap` |
 | A request may leave its traces although a swap is due | `witness::one_request_of_any_swap` |
+| A boot may leave parts of an image behind that were cut | `witness::no_boot_copies_a_unit_that_was_cut` |
+| Units that an erase has left that was cut may be copied | `witness::no_boot_copies_a_unit_that_was_cut` |
 | Nothing is said about slot A when a new image comes | `witness::a_new_image_changes_slot_b_only` |
 | A new image may come while a swap is due | `Swap::a_new_image_may_come` |
-| The flash does not promise steady reads of a unit that was cut | `FlagAndMarks::load`, `FlagAndMarks::request`, `RotatingRecords::find_newest`, `TwoLogs::find_current`, `TwoLogs::load`, `copy::copy_sector` |
+| The flash does not promise steady reads of a unit that was cut | `FlagAndMarks::load`, `FlagAndMarks::request`, `RotatingRecords::find_newest`, `TwoLogs::find_current`, `TwoLogs::load`, `copy::copy_sector`, `trial_theorems::version_in` |
 | The flash does not promise that an erase that is cut leaves the other sectors alone | `FlagAndMarks::format`, `FlagAndMarks::request`, `RotatingRecords::format`, `RotatingRecords::write_next`, `TwoLogs::format`, `TwoLogs::open_other`, `copy::copy_sector` |
 | The flash promises that an erase that is cut leaves bytes in the first unit that are all alike | `Ram::erase` |
 | The flash promises that an erase that is cut leaves the same in every unit but the first | `Ram::erase` |
@@ -194,6 +238,7 @@ Each of these commands passes without the fault.
 | The prover gets a type that hides one of the language | `python3 tools/check_trusted.py` |
 | Code that nobody proves stands between two parts that are proved | `python3 tools/check_trusted.py` |
 | A character that Rust takes for a blank hides a macro | `python3 tools/check_trusted.py` |
+| A comment ends for Python where it does not end for Rust, and hides code that nobody proves | `python3 tools/check_trusted.py` |
 | Code that nobody proves stands between two attributes in one line | `python3 tools/check_trusted.py` |
 | The tests of the definitions drop out | `python3 tools/proofs.py` |
 | The theorems cover L2 under C1 only | `python3 tools/report.py` |
@@ -208,10 +253,13 @@ Each of these commands passes without the fault.
 | The same counterexample in the model | `python3 -m model replay counterexamples/L1_C2_image-lost.txt` |
 | The model forgets that an erase can be cut | `python3 -m unittest --quiet model.test_model` |
 | The model allows zeros again after an erase that was cut | `python3 -m unittest --quiet model.test_model` |
+| In the model the lowest version goes up to a new image that is not kept yet | `python3 -m unittest --quiet model.test_model.UpdatesTest` |
 | The model replays a run in which nothing goes wrong | `python3 -m unittest --quiet model.test_model` |
 | The model lets no new image come in | `python3 -m unittest --quiet model.test_model` |
 | The two searches count one state differently | `python3 tools/report.py` |
 | A fault drops out of the list | `python3 tools/report.py` |
+| The results say that a planted fault went in another way than expected | `python3 tools/report.py` |
+| The page on the proof shows another theorem than the code | `python3 tools/claims.py` |
 | The page says that one image is gone when both are | `make page` |
 | The page takes garbage that a loose unit has shown for a part of an image | `make page` |
 | The figure shows an old number | `python3 tools/figure.py` |

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 from .calls import Copied
 from .flash import GARBAGE, SHAKY
-from .graph import LOST, Cell, Event
+from .graph import CALLS, LOST, Cell, Event
 from .search import Run
 
 # The words of section 7 for the events that get a line.
@@ -22,8 +22,7 @@ LINES = {
 def write_run(run: Run) -> list[str]:
     """The lines of a written run."""
     swap = run.cell.swap
-    parts = "boot", "new image", "ask"
-    begins = [i for i, event in enumerate(run.events) if event.kind in parts]
+    begins = [i for i, event in enumerate(run.events) if event.kind in (*CALLS, "new image")]
     power_ons = sum(run.events[i].kind == "boot" for i in begins)
     lines = [
         f"# {run.failure.text}",
@@ -90,5 +89,7 @@ def contents_left(cell: Cell, event: Event) -> str:
     return " ".join(GARBAGE if u.content == SHAKY else str(u.content) for u in units)
 
 
-def cuts_in_words(cuts: int) -> str:
+def cuts_in_words(cuts: int | None) -> str:
+    if cuts is None:
+        return "never"
     return "1 cut" if cuts == 1 else f"{cuts} cuts"

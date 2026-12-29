@@ -31,6 +31,7 @@
   </div>
   <div class="controls">
     <button id="ask" disabled>Ask for a swap</button>
+    <button id="confirm" disabled hidden>Confirm the new image</button>
     <button id="write" disabled>Write a new image</button>
     <button id="boot" disabled>Restart</button>
     <button id="reset" disabled>New device</button>
@@ -75,7 +76,9 @@
   <details id="file" hidden>
     <summary>The run up to the first failure, as a file</summary>
     <p>Save it <a id="save" download="run.txt">as <code>run.txt</code></a> in a clone of the repository. Then
-    <code>cargo run --release --package power-cuts -- demo run.txt</code> tells it again, step by step.</p>
+    <code>cargo run --release --package power-cuts -- demo run.txt</code> tells it again, step by step. In the
+    file version 1 is called X and version 2 is called Y, a new image takes over the name of the one that it
+    replaces, and units count from 0.</p>
     <pre id="text" tabindex="0" role="region" aria-label="The run as a file"></pre>
   </details>
 </section>
@@ -102,6 +105,9 @@
     <label><input type="radio" name="layout" value="3"> <b>L3</b>
       <span>Two logs and a pointer. Each copy gets a mark in one of the logs, and the pointer says which
       log counts.</span></label>
+    <label><input type="radio" name="layout" value="4"> <b>Trial</b>
+      <span>L3 with a way back. If the new image does not confirm itself, the next boot brings the old one
+      back.</span></label>
   </fieldset>
   <p><span id="verdict"></span> <a href="#device">Try it.</a></p>
 </section>
@@ -110,7 +116,7 @@
 <footer>
   <p>This page runs the compiled Rust code of
   <a href="https://github.com/can-yazicioglu/verified-image-swap">verified-image-swap</a> as WebAssembly
-  (<span id="size">about 180 kB</span>), on the simulated flash that the repository uses for its own
+  (<span id="size">about 190 kB</span>), on the simulated flash that the repository uses for its own
   search. Here an image is one sector of four units. The proofs in the repository hold for images of any
   size. The compiled code contains parts of the standard library of Rust, under
   <a href="licences.html">these licences</a>.</p>

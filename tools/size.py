@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RESULT = ROOT / "results" / "size.json"
 TARGETS = ["riscv32imc-unknown-none-elf", "thumbv6m-none-eabi"]
-LAYOUTS = {"L1": "flag-and-marks", "L2": "rotating-records", "L3": "two-logs"}
+LAYOUTS = {"L1": "flag-and-marks", "L2": "rotating-records", "L3": "two-logs", "Trial": "trial"}
 LEFT_OUT = {"_start", "flash_read", "flash_erase", "flash_program"}
 SYMTAB, FUNCTION, EXECUTABLE = 2, 2, 4
 

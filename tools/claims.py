@@ -14,7 +14,7 @@ Each row of the page holds sentences of the README, word for word, and what they
 
 Every number in a sentence has to stand in its reasons as well. The rows of a table count as one
 sentence each, and so does a command with the comment behind it. The script also looks at the links
-between the pages of the repository.
+between the pages of the repository, and at the theorem that docs/proof.md shows.
 """
 import json
 import re
@@ -156,6 +156,15 @@ def names_of_links(page: Path) -> list[str]:
     return [f"{page.relative_to(ROOT)} has no address or no link for [{name}]" for name in used ^ known]
 
 
+def check_theorem() -> list[str]:
+    """The theorem that docs/proof.md shows has to be the one of the code. Its last line is a comment."""
+    page, code = ROOT / "docs" / "proof.md", ROOT / "src" / "theorems.rs"
+    shown = re.search(r"```rust\n(pub fn .*?\n) *//.*?\n```", page.read_text(), re.S)
+    if shown and shown[1] in code.read_text():
+        return []
+    return ["docs/proof.md shows another theorem than src/theorems.rs"]
+
+
 def check_pages() -> tuple[int, list[str]]:
     """All links from page to page, and rows of tables that stand alone."""
     pages = [ROOT / "README.md", ROOT / "counterexamples" / "README.md"]
@@ -178,8 +187,8 @@ def check_pages() -> tuple[int, list[str]]:
 def main() -> None:
     said, problems = check_claims()
     links, broken = check_pages()
-    if problems or broken:
-        sys.exit("\n".join(problems + broken))
+    if problems := problems + broken + check_theorem():
+        sys.exit("\n".join(problems))
     print(f"All {said} statements of the README stand in docs/claims.md, and their numbers are right.")
     print(f"All {links} links between the pages work.")
 

@@ -53,6 +53,10 @@ finishes the swap that was asked for, and that after it nothing moves until the 
 every number of cuts, whatever it reads, writes and checks. This is proved even for a flash that is
 kinder than C3. And without the second promise a cut could wipe the whole flash.
 
+`Trial` is L3 with a way back: if a new image does not confirm itself, the next boot brings the old one
+back. `Floor` keeps the lowest version that may run. Both are proved under C1 and C2, and so is [a way
+to use them together](docs/layouts.md#the-lowest-version-that-may-run).
+
 ## The three contracts
 
 In all three, an erase turns a sector into ones, and then each write unit in it, the smallest piece
@@ -76,16 +80,18 @@ that can be programmed, can be programmed once.
 - **Proofs.** They cover images of any size and content, any finite number of cuts, also during
   recovery, and any number of updates. Nobody has to trust the code or its proof, only [what stands
   here](docs/proof.md#what-has-to-be-trusted): the tools, the flash and its driver, and
-  [479 lines](docs/results.md#lines) with the model of flash and the statements. The theorems about any code have 166 more.
+  [479 lines](docs/results.md#lines) with the model of flash and the statements. `Trial` and `Floor`
+  have 451 more, and the theorems about any code 166.
 - **Power cuts on the compiled code.** On a simulated flash, a search follows what a cut at any moment
-  of a boot or a request can leave, from every state that earlier cuts and new images
+  of a boot, a request or a confirmation can leave, from every state that earlier cuts and new images
   can lead to. The images have up to three sectors, and a few kinds of content stand for all that a cut
   can leave. The largest case has
   [156,033,293 states](docs/results.md#power-cuts-on-the-compiled-code).
 - **A second program.** A model in Python, written from the same
-  [specification](docs/specification.md), shares no code with the first one. The two agree in all 54 cases.
-- **Planted faults.** Of [117 faults](docs/faults.md), put one at a time into code, statements,
-  definitions and one proof, Verus refuses 116. The other one matters only with unsteady reads.
+  [specification](docs/specification.md), shares no code with the first one. The two agree in all 75
+  cases.
+- **Planted faults.** Of [155 faults](docs/faults.md), put one at a time into code, statements,
+  definitions and one proof, Verus refuses 154. The other one matters only with unsteady reads.
 
 ## Try it
 

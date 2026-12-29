@@ -1,8 +1,8 @@
 //! The rules of the simulated flash, one by one.
-use image_swap::{Boot, Flash};
+use image_swap::Flash;
 use power_cuts::case::{Case, Contract, Layout};
 use power_cuts::content::{Content, Image, Unit};
-use power_cuts::device::{Call, Device, End, Fault, Program};
+use power_cuts::device::{Call, Device, End, Fault, Program, Reply};
 use power_cuts::flash::{Cut, Event, Fate, Op, SimFlash, Stop};
 use power_cuts::places::{Places, Sector};
 
@@ -401,14 +401,14 @@ fn contents_are_different_from_each_other() {
 }
 
 /// A program that does one wrong thing in its boot.
-struct Wrong(fn(&mut SimFlash, u32) -> Result<Boot, Stop>);
+struct Wrong(fn(&mut SimFlash, u32) -> Result<Reply, Stop>);
 
 impl Program for Wrong {
     fn format(&self, _: &mut SimFlash) -> Result<(), Stop> {
         Ok(())
     }
 
-    fn boot(&self, flash: &mut SimFlash) -> Result<Boot, Stop> {
+    fn boot(&self, flash: &mut SimFlash) -> Result<Reply, Stop> {
         // The last sector but one is the flag.
         let flag = flash.sectors() - 2;
         (self.0)(flash, flag)
@@ -431,11 +431,11 @@ fn a_device_reports_what_a_program_does_wrong() {
         }
     };
     assert_eq!(
-        fault(|flash, flag| flash.erase(flag).map(|()| Boot::NothingToDo)),
+        fault(|flash, flag| flash.erase(flag).map(|()| Reply::NothingToDo)),
         Fault::WorkWhileIdle
     );
     assert_eq!(
-        fault(|flash, flag| flash.read(flag, 1).map(|_| Boot::NothingToDo)),
+        fault(|flash, flag| flash.read(flag, 1).map(|_| Reply::NothingToDo)),
         Fault::Outside {
             sector: places.number_of(Sector::F),
             unit: 1
@@ -451,7 +451,7 @@ fn a_device_reports_what_a_program_does_wrong() {
     assert_eq!(
         fault(|flash, flag| {
             let _ = flash.read(flag, 1);
-            Ok(Boot::Swapped)
+            Ok(Reply::Swapped)
         }),
         Fault::IgnoredStop
     );

@@ -85,7 +85,11 @@ fn the_costs_are_those_of_the_layouts() {
     // Erases and program steps on data sectors, then on mark sectors.
     let numbers: Vec<Vec<&str>> = text(&output)
         .lines()
-        .filter(|line| line.contains("one update ") || line.contains("a boot after a cut "))
+        .filter(|line| {
+            line.contains("  one update ")
+                || line.starts_with("    a boot")
+                || line.starts_with("    if")
+        })
         .map(|line| line.split_whitespace().rev().take(4).collect::<Vec<_>>())
         .map(|mut numbers| {
             numbers.reverse();
@@ -102,6 +106,11 @@ fn the_costs_are_those_of_the_layouts() {
         // The request and the boot open a log each: two erases, a base, and once the pointer.
         ["96", "24,576", "4", "99"],
         ["1", "256", "2", "3"],
+        // The confirmation opens one more log.
+        ["96", "24,576", "6", "100"],
+        ["1", "256", "2", "3"],
+        // Going back is a second swap, and it sets its marks in a log of its own.
+        ["192", "49,152", "6", "196"],
     ];
     assert_eq!(numbers, expected);
 }

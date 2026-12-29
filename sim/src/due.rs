@@ -1,6 +1,7 @@
 //! What must hold: which image belongs in which slot, and the ways to fail.
+use crate::case::Layout;
 use crate::content::{Content, Image, Unit};
-use crate::device::Reply;
+use crate::device::{Call, Reply};
 use crate::places::{Places, Sector};
 use std::fmt;
 
@@ -100,68 +101,144 @@ impl Order {
     }
 }
 
-/// What the application has done since the images were last at rest.
+/// What the marks can mean. The order is the one that the images have while nothing is due, and the
+/// one that a trial goes back to.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub enum Request {
-    /// It did not ask.
-    None,
-    /// It asked, and the request returned.
-    Completed,
-    /// It asked, and the request was cut.
-    Cut,
+pub enum Meaning {
+    /// Nothing is due.
+    Rest(Order),
+    /// The application has asked, and the next boot exchanges the images.
+    Asked(Order),
+    /// The new image is in slot A and has not confirmed itself. The next boot brings the old one back.
+    OnTrial(Order),
 }
 
-/// What the next boot has to achieve. The device knows nothing of this.
+impl Meaning {
+    const ALL: [Meaning; 6] = [
+        Meaning::Rest(Order::XY),
+        Meaning::Rest(Order::YX),
+        Meaning::Asked(Order::XY),
+        Meaning::Asked(Order::YX),
+        Meaning::OnTrial(Order::XY),
+        Meaning::OnTrial(Order::YX),
+    ];
+
+    /// The whole specification: the answer of a call that gets through, and what the marks mean after
+    /// it. A call that is cut leaves the old meaning or this one.
+    fn after(self, call: Call, layout: Layout) -> (Reply, Meaning) {
+        use Meaning::*;
+        match (call, self) {
+            (Call::Boot, Rest(_)) => (Reply::NothingToDo, self),
+            (Call::Boot, Asked(old)) if layout == Layout::Trial => (Reply::OnTrial, OnTrial(old)),
+            (Call::Boot, Asked(old)) => (Reply::Swapped, Rest(old.exchanged())),
+            (Call::Boot, OnTrial(old)) => (Reply::WentBack, Rest(old)),
+            (Call::Ask, Rest(old)) => (Reply::Asked, Asked(old)),
+            (Call::Ask, _) => (Reply::AlreadyDue, self),
+            (Call::Confirm, OnTrial(old)) => (Reply::Confirmed, Rest(old.exchanged())),
+            (Call::Confirm, _) => (Reply::NoTrial, self),
+        }
+    }
+
+    /// The order in the two slots, if no boot was cut since.
+    fn in_slots(self) -> Order {
+        match self {
+            Meaning::Rest(old) | Meaning::Asked(old) => old,
+            Meaning::OnTrial(old) => old.exchanged(),
+        }
+    }
+}
+
+/// Everything that the marks can mean after what has happened so far. It is one thing after a call
+/// that got through, and more after a cut. The device knows nothing of this.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Due {
-    /// The order in which the images were last at rest.
-    pub order: Order,
-    pub request: Request,
+    /// One bit for each meaning in `Meaning::ALL`.
+    possible: u8,
+    layout: Layout,
 }
 
 impl Due {
-    /// A boot has returned with the images in this order, and nobody has asked for anything since.
-    pub fn at_rest(order: Order) -> Due {
+    fn of(layout: Layout, meanings: impl Iterator<Item = Meaning>) -> Due {
+        let bit = |meaning| {
+            1 << Meaning::ALL
+                .iter()
+                .position(|&other| other == meaning)
+                .unwrap()
+        };
         Due {
-            order,
-            request: Request::None,
+            possible: meanings.fold(0, |bits, meaning| bits | bit(meaning)),
+            layout,
         }
     }
 
-    /// What is due after a request that was cut.
-    pub fn after_cut(self) -> Due {
-        Due {
-            request: Request::Cut,
-            ..self
+    fn meanings(self) -> impl Iterator<Item = Meaning> {
+        let is_possible = move |i: &usize| self.possible & (1 << i) != 0;
+        (0..Meaning::ALL.len())
+            .filter(is_possible)
+            .map(|i| Meaning::ALL[i])
+    }
+
+    /// Nobody has asked for anything, and the images are in this order.
+    pub fn at_rest(layout: Layout, order: Order) -> Due {
+        Due::of(layout, [Meaning::Rest(order)].into_iter())
+    }
+
+    /// The order of the images, if it is certain that nothing is due.
+    pub fn order_at_rest(self) -> Option<Order> {
+        match self.meanings().collect::<Vec<_>>()[..] {
+            [Meaning::Rest(order)] => Some(order),
+            _ => None,
         }
     }
 
-    /// What is due after a request that returned. If the library says that a swap is due already
-    /// although nobody has asked, the application cannot know what to expect, as after a cut.
-    pub fn after(self, reply: Reply) -> Due {
-        match reply {
-            Reply::Asked => Due {
-                request: Request::Completed,
-                ..self
-            },
-            _ => self.after_cut(),
+    /// What can be due after a call that was cut.
+    pub fn after_cut(self, call: Call) -> Due {
+        let after = |meaning: Meaning| [meaning, meaning.after(call, self.layout).1];
+        Due::of(self.layout, self.meanings().flat_map(after))
+    }
+
+    /// What is due after a boot that gave this answer and left the images in this order. No boot was
+    /// cut since, so there is no doubt.
+    pub fn after_boot(self, reply: Reply, order: Order) -> Due {
+        let meaning = match reply {
+            Reply::OnTrial => Meaning::OnTrial(order.exchanged()),
+            _ => Meaning::Rest(order),
+        };
+        Due::of(self.layout, [meaning].into_iter())
+    }
+
+    /// What is due after another call that gave this answer. If the answer is wrong, the application
+    /// cannot know what to expect, as after a cut.
+    pub fn after(self, call: Call, reply: Reply) -> Due {
+        match self.allows(call, reply) {
+            true => {
+                let after = self
+                    .meanings()
+                    .map(|meaning| meaning.after(call, self.layout));
+                let fits = after.filter(|after| after.0 == reply);
+                Due::of(self.layout, fits.map(|after| after.1))
+            }
+            false => self.after_cut(call),
         }
     }
 
-    /// The orders that are right at the end of a boot. The images are exchanged if a request was
-    /// completed, and unchanged if there was none. If the request was cut, both are right, but a
-    /// boot that says that it has swapped them must have done so.
+    /// Whether this is a right answer of a call that gets through.
+    pub fn allows(self, call: Call, reply: Reply) -> bool {
+        self.meanings()
+            .any(|meaning| meaning.after(call, self.layout).0 == reply)
+    }
+
+    /// The orders that are right at the end of a boot with this answer. If the answer is wrong, these
+    /// are the orders that would be right with another one.
     pub fn right_orders(self, reply: Reply) -> Vec<Order> {
-        match self.request {
-            Request::None => vec![self.order],
-            Request::Completed => vec![self.order.exchanged()],
-            Request::Cut if reply == Reply::Swapped => vec![self.order.exchanged()],
-            Request::Cut => vec![self.order, self.order.exchanged()],
-        }
-    }
-
-    /// If nobody has asked, a boot has nothing to do.
-    pub fn allows(self, reply: Reply) -> bool {
-        self.request != Request::None || reply == Reply::NothingToDo
+        let is_allowed = self.allows(Call::Boot, reply);
+        let after = self
+            .meanings()
+            .map(|meaning| meaning.after(Call::Boot, self.layout));
+        let fits = after.filter(|after| after.0 == reply || !is_allowed);
+        let mut orders: Vec<Order> = fits.map(|after| after.1.in_slots()).collect();
+        orders.sort();
+        orders.dedup();
+        orders
     }
 }

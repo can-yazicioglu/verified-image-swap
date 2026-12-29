@@ -23,7 +23,8 @@ from .flash import (
     is_part_of,
 )
 from .graph import EXCHANGED, FORBIDDEN, LOST, ORDER
-from .layouts import ASKED, LAYOUTS, NOTHING_TO_DO, SWAPPED, Swap
+from .layouts import ASKED, LAYOUTS, NOTHING_TO_DO, SWAPPED, Swap, Trial
+from .trial import Situation, after_cut, after_result, right_orders, seen
 
 
 class Mismatch(Exception):
@@ -52,7 +53,7 @@ class Line(NamedTuple):
 NUMBER = r"(?:0|[1-9][0-9]*)"
 NAME = rf"\w+(?:\[{NUMBER}\])?"
 CONTENT = rf"(?:ONES|ZEROS|GARBAGE|{NUMBER}|[XY]\[{NUMBER}\]\[{NUMBER}\])"
-CALL = r"(?P<call>boot|ask)"
+CALL = r"(?P<call>boot|ask|confirm)"
 STEP = rf"step (?P<number>{NUMBER}), (?P<what>erase {NAME}|program {NAME}\[{NUMBER}\] {CONTENT})"
 LEAVES = rf"leaves (?P<contents>{CONTENT}(?: {CONTENT})*)"
 PATTERNS = {
@@ -66,7 +67,7 @@ PATTERNS = {
     "new image": r"(?P<call>new image) in (?P<what>B)",
 }
 # What can happen after a power-on, in this order.
-IN_TURN = ["boot", "new image", "ask"]
+WAYS = [["boot", *new, *call] for new in ([], ["new image"]) for call in ([], ["ask"], ["confirm"])]
 
 
 def read_line(text: str) -> Line:
@@ -125,7 +126,7 @@ class ScriptedFlash:
 
     def __init__(self, swap: Swap, contract: Contract) -> None:
         self.contract = contract
-        self.n, self.units = swap.n, swap.units
+        self.largest_number, self.n, self.units = swap.steps, swap.n, swap.units
         slots = [f"{slot}[{i}]" for slot in "AB" for i in range(swap.n)]
         names = [*slots, "T", *swap.marks()]
         self.sectors = {name: [Unit(GARBAGE)] * swap.units for name in names}
@@ -156,7 +157,7 @@ class ScriptedFlash:
         for unit, content in zip(units, contents, strict=True):
             other = ZEROS if (sector, unit) in self.numbers else 0
             if isinstance(content, int):
-                exists = content <= 3 * self.n
+                exists = content <= self.largest_number
             else:
                 place = [int(number) for number in re.findall(NUMBER, content)]
                 exists = not place or (place[0] < self.n and place[1] < self.units)
@@ -238,6 +239,18 @@ class Images:
         self.rest = "XY"  # the order in which they were when boot() returned the last time
         self.right = {"XY"}
 
+    def begin(self, call: str) -> None:
+        if call == "ask":
+            self.right = set(EXCHANGED)  # as long as the request can still be cut
+
+    def after(self, call: str, result: str) -> str:
+        """The failure when a call has returned, or an empty text."""
+        if result == ASKED:
+            self.right = {EXCHANGED[self.rest]}
+        elif result in (NOTHING_TO_DO, SWAPPED):
+            return self.after_boot(result)
+        return ""
+
     def order(self) -> str | None:
         """XY or YX, or None when one of the images is not complete."""
         for order, slots in self.complete.items():
@@ -273,6 +286,36 @@ class Images:
         return any(held != self.complete[order].get(name, held) for order in self.right)
 
 
+class TrialImages(Images):
+    """The same for a swap that has to be confirmed."""
+
+    def __init__(self, flash: ScriptedFlash, swap: Swap) -> None:
+        super().__init__(flash, swap)
+        self.situations = self.started = frozenset({Situation("XY", "idle")})
+
+    def begin(self, call: str) -> None:
+        self.started = self.situations
+        self.situations = after_cut(call, self.started)  # as long as it can still be cut
+
+    def after(self, call: str, result: str) -> str:
+        fitting = after_result(call, self.started, result)
+        if call != "boot":
+            self.situations = fitting or self.situations
+            return ""
+        self.right = right_orders(self.started, result)
+        failure = self.after_boot(result)
+        order = self.order()
+        if order:
+            self.situations = frozenset({seen(result, order)})
+        return failure
+
+    def replace_b(self) -> None:
+        """On trial slot B holds the image to go back to, so no new one is written."""
+        is_on_trial = any(now.phase == "on trial" for now in self.situations)
+        expect(not is_on_trial, "a new image would replace the one to go back to")
+        super().replace_b()
+
+
 def replay(lines: Sequence[str], told: list[str], swap: Swap | None = None) -> str:
     """Repeat a run, and tell every step in `told`. Gives a line that sums it up.
 
@@ -291,26 +334,28 @@ def replay(lines: Sequence[str], told: list[str], swap: Swap | None = None) -> s
         raise Mismatch(str(reason)) from reason
     flash = ScriptedFlash(swap, CONTRACTS[header["contract"]])
     flash.told = told
-    images = Images(flash, swap)
+    images = (TrialImages if isinstance(swap, Trial) else Images)(flash, swap)
     told.append("format()")
     swap.format(flash)
     cuts, end = 0, ""
     for number, block in enumerate(blocks, start=1):
         expect(end in ("", "cut"), "the file goes on after the failure")
         told.append(f"power on, time {number}")
-        calls = [line.call for line in block]
-        in_turn = sorted(calls, key=IN_TURN.index)
-        expect("boot" in calls, "every power-on needs boot()")
-        expect(calls == in_turn, "the lines of boot() come first, then a new image, then ask()")
-        expect(calls.count("new image") < 2, "there can be only one new image after each boot()")
+        calls = list(dict.fromkeys(line.call for line in block))
+        expect(calls in WAYS, "a power-on has boot(), maybe a new image and at most one other call")
+        expect("confirm" not in calls or isinstance(swap, Trial), "there is nothing to confirm")
+        in_turn = sorted(block, key=lambda line: calls.index(line.call))
+        expect(block == in_turn, "the lines of a call have to stand together")
         end = ""
-        for call in dict.fromkeys(calls):
+        for call in calls:
             expect(not end, "the file goes on after a cut or after the failure")
+            its_lines = [line for line in block if line.call == call]
             if call == "new image":
+                expect(len(its_lines) == 1, "there can be only one new image after each boot()")
                 told.append("  new image in B")
                 images.replace_b()
             else:
-                end = repeat_call(flash, images, swap, call, [x for x in block if x.call == call])
+                end = repeat_call(flash, images, swap, call, its_lines)
         cuts += end == "cut"
     expect(end == header["failure"], f"the run ends with '{end}', not with '{header['failure']}'")
     if end == LOST:
@@ -328,18 +373,14 @@ def repeat_call(
     """Run one call. Gives an empty text, "cut", or the failure at its end."""
     flash.begin(lines)
     flash.told.append(f"  {call}()")
+    images.begin(call)
     end = ""
-    if call == "ask":
-        images.right = set(EXCHANGED)  # as long as the request can still be cut
     try:
-        result = swap.boot(flash) if call == "boot" else swap.ask(flash)
+        result = getattr(swap, call)(flash)
         flash.told.append(f"  {call}() returns {result}")
         line = flash.script.pop(0) if flash.script else Line("", call, "")
         expect(line.kind == "returns" and line.what == result, f"{call}() returns {result}")
-        if result == ASKED:
-            images.right = {EXCHANGED[images.rest]}
-        elif result in (NOTHING_TO_DO, SWAPPED):
-            end = images.after_boot(result)
+        end = images.after(call, result)
     except PowerCut:
         end = "cut"
     except RunEnds:

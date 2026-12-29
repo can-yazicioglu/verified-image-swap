@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, TypeGuard
 
 from .flash import GARBAGE, ONES, ZEROS, Content, Flash, Marks
@@ -11,6 +11,10 @@ NOTHING_TO_DO = "NOTHING_TO_DO"
 SWAPPED = "SWAPPED"
 ASKED = "ASKED"
 ALREADY_DUE = "ALREADY_DUE"
+ON_TRIAL = "ON_TRIAL"
+WENT_BACK = "WENT_BACK"
+CONFIRMED = "CONFIRMED"
+NO_TRIAL = "NO_TRIAL"
 
 
 class Swap:
@@ -75,6 +79,9 @@ class Swap:
             return ALREADY_DUE
         self.request(flash)
         return ASKED
+
+    # Only a swap on trial has a third call, see Trial.
+    confirm_after_load: Callable[[Flash, int | None], str] | None = None
 
     def copy_step(self, flash: Flash, k: int) -> None:
         """Step k of the exchange, as section 2 lists it."""
@@ -258,11 +265,49 @@ class TwoLogs(Swap):
         return log, free + 1
 
 
-LAYOUTS: dict[str, type[Swap]] = {"L1": FlagAndMarks, "L2": RotatingRecords, "L3": TwoLogs}
+class Trial(TwoLogs):
+    """L3 for a swap that has to be confirmed. The job has twice the steps: the
+    second half exchanges the images again, unless confirm() ends the job before."""
+
+    name = "Trial"
+
+    def __init__(self, n: int, units: int) -> None:
+        super().__init__(n, units)
+        self.half = 3 * n
+        self.steps = 6 * n
+
+    def boot_after_load(self, flash: Flash, k: int | None) -> str:
+        if k is None:
+            return NOTHING_TO_DO
+        end = self.half if k < self.half else self.steps
+        ram = self.resume(flash, k)
+        while k < end:
+            self.copy_step(flash, k % self.half)
+            ram = self.advance(flash, ram, k)
+            k += 1
+        return ON_TRIAL if end == self.half else WENT_BACK
+
+    def confirm(self, flash: Flash) -> str:
+        return self.confirm_after_load(flash, self.load(flash))
+
+    def confirm_after_load(self, flash: Flash, k: int | None) -> str:
+        if k != self.half:
+            return NO_TRIAL
+        self.open(flash, self.current_log(flash), self.steps)
+        return CONFIRMED
+
+
+LAYOUTS: dict[str, type[Swap]] = {
+    "L1": FlagAndMarks,
+    "L2": RotatingRecords,
+    "L3": TwoLogs,
+    "Trial": Trial,
+}
 
 # The sizes of section 5 as pairs (n, U).
 SIZES = {
     "L1": [(n, 3 * n) for n in (1, 2, 3)],
     "L2": [(n, units) for n in (1, 2, 3) for units in (1, 2)],
     "L3": [(n, units) for n in (1, 2, 3) for units in (3 * n + 1, 2, 3)],
+    "Trial": [(1, 7), (1, 2), (1, 3), (2, 2), (2, 3), (3, 2), (3, 3)],
 }

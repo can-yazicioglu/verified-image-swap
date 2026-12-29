@@ -102,6 +102,6 @@ counterexamples has more runs, for example:
 
 L3 survives any finite number of cuts under C2, which means that a unit that was
 cut reads the same every time and that nothing else changes. To check the proof,
-in seconds: make verify
+in a minute: make verify
 
 To cut the power at every step of all three layouts, in minutes: make check

@@ -66,7 +66,7 @@ impl Places {
         let marks = match case.layout {
             Layout::L1 => vec![Sector::M, Sector::F],
             Layout::L2 => (0..3).map(Sector::R).collect(),
-            Layout::L3 => vec![Sector::G(0), Sector::G(1), Sector::H],
+            Layout::L3 | Layout::Trial => vec![Sector::G(0), Sector::G(1), Sector::H],
         };
         let mut areas: Vec<Vec<Sector>> = vec![
             (0..n).map(Sector::A).collect(),

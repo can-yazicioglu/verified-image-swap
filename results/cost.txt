@@ -8,6 +8,9 @@ L2  one update                  96       24,576         97           97
     a boot after a cut           1          256          1            1
 L3  one update                  96       24,576          4           99
     a boot after a cut           1          256          2            3
+Trial  one update               96       24,576          6          100
+    a boot after a cut           1          256          2            3
+    if it goes back            192       49,152          6          196
 
 An update is a request and a boot that carries it out, both without a cut, on a
 device that was updated before.
@@ -17,3 +20,7 @@ left for the next boot is this copy, and what it needs to get going again. After
 a cut at another place it also makes the copies that are still missing, for the
 price that they have in an update. This boot of L3 turns the pointer to log 1.
 One that turns it back to log 0 needs one program step less.
+
+A trial is confirmed, which is part of its price here. If it goes back, the
+price is that of the request and of two boots. In both cases every second trial
+takes one program step more or less to turn the pointer.

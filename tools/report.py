@@ -21,12 +21,14 @@ def result(name: str):
     return json.loads((ROOT / "results" / f"{name}.json").read_text())
 
 
-def compare(cases: list[dict], others: list[dict]) -> None:
+def compare(ours: dict, others: dict) -> None:
     """Both searches have to go through the same cases and to find the same in each."""
     fields = "layout", "contract", "n", "U", "verdict", "power_on_states", *FAILURES
-    found, other = ({tuple(case[f] for f in fields) for case in cases} for cases in (cases, others))
+    found, other = ({tuple(case[f] for f in fields) for case in one["cases"]} for one in (ours, others))
     if found != other:
         sys.exit("\n".join(f"only one of the searches finds {case}" for case in found ^ other))
+    if ours["lowest_version"] != others["lowest_version"]:
+        sys.exit("the two searches do not find the same for the lowest version")
 
 
 def compare_with_proofs(cases: list[dict]) -> None:
@@ -44,13 +46,17 @@ def compare_with_list() -> None:
     for listed, rows in (planted["fault"], tried["faults"]), (planted["check"], tried["checks"]):
         if [fault["name"] for fault in listed] != [row["name"] for row in rows]:
             sys.exit("results/faults.json has other faults than faults/faults.toml, see `make results`.")
+        if other := [row["name"] for row in rows if not row["as_expected"]]:
+            sys.exit(f"results/faults.json says that this went in another way than expected: {other}")
 
 
 def summary() -> dict:
     """The numbers that the README and the figure use."""
-    cases, faults, proofs = result("cuts")["cases"], result("faults"), result("proofs")
-    compare(cases, result("model")["cases"])
-    compare_with_proofs(cases)
+    found, faults, proofs = result("cuts"), result("faults"), result("proofs")
+    cases, model = found["cases"], result("model")
+    compare(found, model)
+    versions = [{"layout": "Floor", **version} for version in found["lowest_version"]]
+    compare_with_proofs(cases + versions)
     broken = {}
     for case in cases:
         if case["verdict"] == "broken":
@@ -68,6 +74,10 @@ def summary() -> dict:
         "runs_for_them": largest["runs"],
         "runs_with_a_cut": largest["cut_runs"],
         "cuts_until_failure": broken,
+        "ways_to_use_the_lowest_version": {
+            row["order"]: {name: row[name] for name in ("nothing_may_run", "an_older_one_runs")}
+            for row in model["orders"]
+        },
         "verified": proofs["verified"],
         "errors": proofs["errors"],
         "faults": {key: value for key, value in faults.items() if isinstance(value, int)},
@@ -82,6 +92,14 @@ def filled(template: str, values: dict[str, str]) -> str:
         assert "{" + name + "}" in text, f"{template} has no place for {name}"
         text = text.replace("{" + name + "}", value)
     return text
+
+
+def counted(number: int | None) -> str:
+    return "not counted" if number is None else f"{number:,}"
+
+
+def cuts_in_words(cuts: int | None) -> str:
+    return "never" if cuts is None else f"{cuts} cut{'s' * (cuts != 1)}"
 
 
 def held() -> list[str]:
@@ -104,12 +122,13 @@ def costs() -> dict[str, str]:
     text = (ROOT / "results" / "cost.txt").read_text()
     sectors, units = re.search(r"for images of (\d+) sectors, (\d+) units in each", text).groups()
     layout, rows, data = "", [], {}
-    row = r"^(L\d)? +(one update|a boot after a cut) +(\S+) +(\S+) +(\S+) +(\S+)$"
+    what = "one update|a boot after a cut|if it goes back"
+    row = rf"^(L\d|Trial)? +({what}) +(\S+) +(\S+) +(\S+) +(\S+)$"
     for name, what, *for_data, erases, programs in re.findall(row, text, re.M):
         layout = name or layout
         assert data.setdefault(what, for_data) == for_data, "the layouts differ in the data sectors"
         rows.append(f"| {layout}, {what} | {erases} | {programs} |")
-    assert len(rows) == 2 * len(NAMES)
+    assert len(rows) == 2 * len([*NAMES, "Trial"]) + 1, "the table of the prices has changed"
     return {
         "COST": "\n".join(rows),
         "COST_SECTORS": sectors,
@@ -118,6 +137,8 @@ def costs() -> dict[str, str]:
         "UPDATE_PROGRAMS": data["one update"][1],
         "AFTER_ERASES": data["a boot after a cut"][0],
         "AFTER_PROGRAMS": data["a boot after a cut"][1],
+        "BACK_ERASES": data["if it goes back"][0],
+        "BACK_PROGRAMS": data["if it goes back"][1],
         "COST_NOTES": text[text.index("The cut comes at") :].strip(),
     }
 
@@ -140,6 +161,16 @@ def results_page(numbers: dict) -> str:
             f"| {cell} | "
             + " | ".join("never" if cuts[f] is None else str(cuts[f]) for f in FAILURES) + " |"
             for cell, cuts in numbers["cuts_until_failure"].items()
+        ),
+        "VERSIONS": "\n".join(
+            f"| {row['contract']} | {row['U']} | {counted(row['power_on_states'])} | "
+            f"{counted(row['cuts'])} | {cuts_in_words(row['goes_down'])} |"
+            for row in result("cuts")["lowest_version"]
+        ),
+        "ORDERS": "\n".join(
+            f"| {way[0].upper()}{way[1:]} | {cuts_in_words(cuts['nothing_may_run'])} "
+            f"| {cuts_in_words(cuts['an_older_one_runs'])} |"
+            for way, cuts in numbers["ways_to_use_the_lowest_version"].items()
         ),
         "SIZES": "\n".join(sizes(numbers["size"])),
         **costs(),

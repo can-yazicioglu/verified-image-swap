@@ -103,13 +103,13 @@
 <text x="310" y="550" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">It still looks erased. The next</text>
 <text x="310" y="574" font-size="20" font-weight="400" text-anchor="start" fill="#f0f6fc">boot copies old over new.</text>
 <path d="M0 601H616" fill="none" stroke="#656c76" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="0" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">406</text>
+<text x="0" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">419</text>
 <text x="0" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">lines of code</text>
 <text x="146" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">479</text>
 <text x="146" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">to trust</text>
-<text x="242" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">2,232</text>
+<text x="242" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">2,828</text>
 <text x="242" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">of proof</text>
-<text x="342" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">25 s</text>
+<text x="342" y="637" font-size="25" font-weight="600" text-anchor="start" fill="#f0f6fc">37 s</text>
 <text x="342" y="662" font-size="20" font-weight="400" text-anchor="start" fill="#9198a1">to verify</text>
 <text x="616" y="637" font-size="25" font-weight="600" text-anchor="end" fill="#f0f6fc">156,033,293</text>
 <text x="616" y="662" font-size="20" font-weight="400" text-anchor="end" fill="#9198a1">states in one case</text>

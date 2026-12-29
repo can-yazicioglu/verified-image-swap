@@ -57,11 +57,14 @@ class Due(NamedTuple):
         return self.rest, exchanged
 
 
+CALLS = ("boot", "ask", "confirm")
+
 # Places in the program. All other places are entries of the call book.
 POWER_ON = -1
-BOOTED = -2  # boot() has returned, and a new image and ask() can follow
+BOOTED = -2  # boot() has returned. A new image can follow, and then ask() or confirm()
 
-Node = tuple[State, Due, int]
+# The flash, what is due (for a trial this is what trial.py says), and the place.
+Node = tuple[State, Any, int]
 # Whether a program step is allowed, and the numbers of the contents that it can
 # leave when it is completed and when it is cut.
 Outcome = tuple[bool, list[int], list[int]]
@@ -78,7 +81,7 @@ class Failure(NamedTuple):
 class Event(NamedTuple):
     """What happens on an edge. Written runs are made from it.
 
-    `kind` is "boot" or "ask" when a call begins, "new image" when one is written to
+    `kind` is one of CALLS when a call begins, "new image" when one is written to
     slot B, "done" for an allowed step that was completed, or one of the words for a
     line in section 7: "returns", "during", "after", "starts" and "goes on".
     """
@@ -151,22 +154,30 @@ class Cell:
         if isinstance(calls, Group):
             for member in self.members(calls):
                 yield False, None, (put(state, calls.place, member), due, code)
-        elif code == POWER_ON:
-            for course in calls.boot:
-                yield False, Event("boot", value=course), (state, due, course.first)
-        else:
+            return
+        if code == BOOTED:
             yield False, None, (state, due, POWER_ON)
-            for course in calls.ask:
-                asked = due._replace(request="cut")  # until it is complete
-                yield False, Event("ask", value=course), (state, asked, course.first)
+        for call in CALLS[:1] if code == POWER_ON else CALLS[1:]:
+            for course in getattr(calls, call):
+                yield False, Event(call, value=course), (state, self.begin(call, due), course.first)
+        if code == BOOTED:
             # When T holds nothing of the old image, a new one makes no difference and is left out.
             # This also rules out a second one. The edge comes last, so that a shortest run has
             # no new image without need.
-            renewed = self.with_new_image(state)
+            renewed = self.with_new_image(state, due)
             if renewed != state:
                 yield False, Event("new image"), (renewed, due, BOOTED)
 
-    def with_new_image(self, state: State) -> State:
+    def begin(self, call: str, due: Any) -> Any:
+        """What a node holds while this call runs. A request counts as cut until it
+        is complete."""
+        return due._replace(request="cut") if call == "ask" else due
+
+    def cut(self, due: Any) -> Any:
+        """What is due after a cut in the call that is running."""
+        return due
+
+    def with_new_image(self, state: State, due: Any) -> State:
         """The state after a new image was written to slot B. It takes over the name of
         the old one, so only what T still holds of the old one changes. Unless both
         images are complete, no new one is written, and the state stays as it is."""
@@ -199,12 +210,14 @@ class Cell:
         place, old = step.place, state[step.place]
         if step.operation == "return":
             yield from self.returned(state, due, step)
-        elif step.operation == "erase":
+            return
+        later = self.cut(due)
+        if step.operation == "erase":
             after = put(state, place, self.clean)
-            yield True, Event("after", step), (after, due, POWER_ON)
+            yield True, Event("after", step), (after, later, POWER_ON)
             for torn in self.erase(place, old):
                 cut = Event("during", step, left=torn)
-                yield True, cut, (put(state, place, torn), due, POWER_ON)
+                yield True, cut, (put(state, place, torn), later, POWER_ON)
             yield False, Event("done", step), (after, due, following)
         else:
             for value, from_shaky in self.values(step, state):
@@ -220,12 +233,12 @@ class Cell:
                     after = put(state, place, left)
                     if allowed:  # otherwise this is the same as a cut during the step
                         event = Event("after", step, value, left, from_shaky)
-                        yield True, event, (after, due, POWER_ON)
+                        yield True, event, (after, later, POWER_ON)
                     event = Event("done" if allowed else "goes on", step, value, left, from_shaky)
                     yield False, event, (after, due, following)
                 for left in cut_short:
                     event = Event("during", step, value, left, from_shaky)
-                    yield True, event, (put(state, place, left), due, POWER_ON)
+                    yield True, event, (put(state, place, left), later, POWER_ON)
 
     def erase(self, place: int, old: int) -> list[int]:
         """The contents that a cut erase can leave. Torn marks stay one group."""
@@ -266,7 +279,7 @@ class Cell:
         """XY or YX, or None when the slots do not hold both complete images."""
         return self.orders.get(state[: len(self.slots)])
 
-    def returned(self, state: State, due: Due, last: Step) -> Iterator[Edge]:
+    def returned(self, state: State, due: Any, last: Step) -> Iterator[Edge]:
         """boot() or ask() has returned. Check the result and go on."""
         result, event = last.value, Event("returns", value=last.value)
         if result == ALREADY_DUE:

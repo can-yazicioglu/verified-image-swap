@@ -21,9 +21,11 @@ CONTRACTS = {"contract is ZeroRetry": {"C1"}, "true": {"C1", "C2"}}
 ANY_CODE = "unsteady::no_code_survives_unsteady_reads"
 
 # --no-cheating refuses assume, admit and bodies that are not checked everywhere but in code that is
-# marked as trusted. Notes on triggers that Verus has chosen by itself, and on functions that take a
-# while, are left out.
-OPTIONS = ["--crate-type", "lib", "--no-cheating", "--triggers-mode", "silent", "--no-report-long-running"]
+# marked as trusted, and --no-external-by-default does not leave out code that stands outside of
+# `verus! { ... }`. Notes on triggers that Verus has chosen by itself, and on functions that take a
+# while, are not shown.
+OPTIONS = ["--crate-type", "lib", "--no-cheating", "--no-external-by-default"]
+OPTIONS += ["--triggers-mode", "silent", "--no-report-long-running"]
 
 
 def verus() -> str:
@@ -36,18 +38,24 @@ def verus() -> str:
 
 
 def proved() -> set[tuple[str, str]]:
-    """The layouts and contracts of the theorems, from their table in `src/theorems.rs`."""
+    """The layouts and contracts of the theorems, from their table in `src/theorems.rs`. The theorems
+    about trials and the lowest version hold under both contracts, because they do not ask for one."""
+    text = (ROOT / "src" / "trial_theorems.rs").read_text()
+    for name in "one_trial", "any_trials", "any_updates", "whatever_is_written":
+        head = re.search(rf"pub fn {name}<.*?\n\{{", text, re.S)
+        assert head and "contract" not in head[0], f"{name} depends on the contract"
     text = (ROOT / "src" / "theorems.rs").read_text()
     table = text[text.index("fn holds_under") : text.index("fn price")]
     rows = re.findall(r"Layout::(\w+) \{ \.\. \} => (.*),", table)
     assert [name for name, _ in rows] == list(NAMES), "the table of the theorems has changed"
-    return {(NAMES[name], contract) for name, words in rows for contract in CONTRACTS[words]}
+    found = {(NAMES[name], contract) for name, words in rows for contract in CONTRACTS[words]}
+    return found | {(name, contract) for name in ("Trial", "Floor") for contract in CONTRACTS["true"]}
 
 
 def in_words() -> str:
     """The same as a list, for example `L2 under C1 and C2`."""
     contracts: dict[str, list[str]] = {}
-    for layout, contract in sorted(proved()):
+    for layout, contract in sorted(proved(), key=lambda pair: (pair[0] == "Floor", pair)):
         contracts.setdefault(layout, []).append(contract)
     return ", ".join(f"{layout} under {' and '.join(names)}" for layout, names in contracts.items())
 
@@ -55,7 +63,7 @@ def in_words() -> str:
 def main() -> None:
     command = [verus(), *OPTIONS, "--output-json", "--time-expanded", "src/lib.rs"]
     print(" ".join([Path(command[0]).name, *OPTIONS, "src/lib.rs"]))
-    print("This takes about half a minute.", flush=True)
+    print("This takes less than a minute.", flush=True)
     run = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
     if run.returncode:
         sys.exit("Verus does not accept the proofs.")
@@ -78,7 +86,7 @@ def main() -> None:
         other = [f"{key}: {found[key]}, not {known[key]}" for key in keys]
         other += sorted(set(found["functions"]) ^ set(known["functions"]))
         sys.exit("\n".join(["This is not what results/proofs.json says, see `make results`.", *other]))
-    print(f"Proved for images of any size and any finite number of cuts: {in_words()}.")
+    print(f"Proved for any size and any finite number of cuts: {in_words()}.")
     assert ANY_CODE in found["functions"], f"Verus has not looked at {ANY_CODE}"
     print("Proved for any code that goes by nothing but the flash: with unsteady reads none survives")
     print("every number of cuts.")

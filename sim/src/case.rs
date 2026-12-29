@@ -1,8 +1,9 @@
 //! A case: a layout of the marks, a contract of the flash, and a size.
 use crate::content::{Content, Takes};
+use crate::device::Call;
 use std::str::FromStr;
 
-/// The three ways to keep the progress marks.
+/// The three ways to keep the progress marks, and a swap that has to be confirmed.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Layout {
     /// One mark per step and a flag.
@@ -11,10 +12,13 @@ pub enum Layout {
     L2,
     /// Two logs and a pointer.
     L3,
+    /// L3 with twice the steps: the images are exchanged, and exchanged back if the new one does not
+    /// confirm itself.
+    Trial,
 }
 
 impl Layout {
-    pub const ALL: [Layout; 3] = [Layout::L1, Layout::L2, Layout::L3];
+    pub const ALL: [Layout; 4] = [Layout::L1, Layout::L2, Layout::L3, Layout::Trial];
 }
 
 /// What the flash promises about a unit that was programmed before or that a cut has hit.
@@ -80,25 +84,37 @@ pub struct Case {
 impl Case {
     /// The sizes that are looked at, with images of this many sectors.
     pub fn of_size(layout: Layout, contract: Contract, image_sectors: u32) -> Vec<Case> {
-        let steps = 3 * image_sectors;
-        let units = match layout {
-            Layout::L1 => vec![steps],
-            Layout::L2 => vec![1, 2],
-            // In the last one a log has room for a mark per step. The other two fill up.
-            Layout::L3 => vec![2, 3, steps + 1],
-        };
         let case = |units| Case {
             layout,
             contract,
             image_sectors,
             units,
         };
+        let steps = case(0).steps();
+        let units = match layout {
+            Layout::L1 => vec![steps],
+            Layout::L2 => vec![1, 2],
+            Layout::Trial if image_sectors > 1 => vec![2, 3],
+            // In the last one a log has room for a mark per step. The other two fill up.
+            Layout::L3 | Layout::Trial => vec![2, 3, steps + 1],
+        };
         units.into_iter().map(case).collect()
     }
 
-    /// The steps of one swap. Each of them copies a sector.
+    /// The steps that the marks count. Each of them copies a sector.
     pub fn steps(&self) -> u32 {
-        3 * self.image_sectors
+        match self.layout {
+            Layout::Trial => 6 * self.image_sectors,
+            _ => 3 * self.image_sectors,
+        }
+    }
+
+    /// What the application can do after a boot that got through.
+    pub fn calls(&self) -> &'static [Call] {
+        match self.layout {
+            Layout::Trial => &[Call::Ask, Call::Confirm],
+            _ => &[Call::Ask],
+        }
     }
 
     /// Whether the marks have room, and whether the simulation has names for all units.
@@ -109,7 +125,7 @@ impl Case {
         let room = match self.layout {
             Layout::L1 => self.steps(),
             Layout::L2 => 1,
-            Layout::L3 => 2,
+            Layout::L3 | Layout::Trial => 2,
         };
         (room..=65536).contains(&self.units)
     }
