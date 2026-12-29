@@ -180,7 +180,7 @@ built and proved with Rust 1.100.1. These lines in `Cargo.toml` bring it in:
 ```toml
 [dependencies.verified-image-swap]
 git = "https://github.com/can-yazicioglu/verified-image-swap"
-tag = "v1.1.0"
+tag = "v1.2.0"
 ```
 
 ### The calls
@@ -263,7 +263,7 @@ this, and one of its remedies is to hold the chip in reset, for example with the
 
 The factory, the boot loader and the application have to name the same slots, the same layout with the
 same sectors for the marks in the same order, and units of the same size. They also need versions of
-the library that keep the marks in the same way, as 1.0.0 and this one do. Nothing in the flash
+the library that keep the marks in the same way, as 1.0.0, 1.1.0 and this one do. Nothing in the flash
 says what the others have named.
 
 `Swap` and `Trial` do not mix either. What a finished swap leaves in the marks looks to `Trial` like an
